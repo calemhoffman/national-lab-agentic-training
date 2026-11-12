@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark Viewer</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #fff; --fg: #1d1d1f; --muted: #6b6b70; --line: #e2e2e0;
+    --ok: #15803d; --bad: #b91c1c; --sel: #eef3fe; --mark: #fde68a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416; --card: #1d1d20; --fg: #ececee; --muted: #9a9aa2; --line: #2e2e33;
+      --ok: #4ade80; --bad: #f87171; --sel: #1e2a44; --mark: #854d0e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line);
+           padding: 10px 16px; display: flex; gap: 12px; align-items: center; }
+  header h1 { font-size: 16px; margin: 0; }
+  .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .live.off { background: var(--bad); }
+  .muted { color: var(--muted); }
+  section { max-width: 1400px; margin: 16px auto; padding: 0 16px; }
+  h2 { font-size: 14px; margin: 0 0 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover, tr.sel { background: var(--sel); }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+  .detail { padding: 12px; }
+  .detail dt { font-size: 12px; color: var(--muted); font-weight: 600; margin-top: 8px; }
+  .detail dd { margin: 2px 0 0; white-space: pre-wrap; }
+  pre { margin: 0; padding: 12px; max-height: 70vh; overflow: auto; white-space: pre-wrap;
+        font: 12px/1.5 ui-monospace, monospace; }
+  mark { background: var(--mark); color: inherit; padding: 1px 0; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Long-context benchmark</h1>
+  <span class="live off" id="live"></span>
+  <span class="muted" id="status">Waiting for benchmark_log.jsonl… start a run.</span>
+</header>
+
+<section>
+  <h2>Runs <span class="muted">· click to select · newest last</span></h2>
+  <div class="card"><table>
+    <thead><tr><th>Run</th><th>Model</th><th>Papers (-n)</th><th>Position (-p)</th><th>Context tokens (avg)</th>
+      <th>Lexical</th><th>Semantic</th><th>Overall</th><th>Progress</th></tr></thead>
+    <tbody id="runs"></tbody>
+  </table></div>
+</section>
+
+<section class="split">
+  <div>
+    <h2>Questions <span class="muted" id="runlabel"></span></h2>
+    <div class="card"><table>
+      <thead><tr><th>#</th><th>Result</th><th>Category</th><th>Question</th><th>Source pos.</th><th>Tokens</th></tr></thead>
+      <tbody id="questions"></tbody>
+    </table></div>
+    <div class="card detail" id="detail" style="margin-top:16px" hidden></div>
+  </div>
+  <div>
+    <h2 id="papertitle">Paper text <span class="muted">· select a question</span></h2>
+    <div class="card"><pre id="paper"></pre></div>
+  </div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const pct = (c, t) => t ? `${c}/${t} (${Math.round(100 * c / t)}%)` : '—';
+let rows = [], lastText = '', selRun = null, selQ = null;
+const textCache = {};
+
+function score(rs, cat) {
+  const r = cat ? rs.filter(x => x.category === cat) : rs;
+  return pct(r.filter(x => x.correct).length, r.length);
+}
+
+// Errored questions log tokens as '?', so skip non-numbers.
+function avgTokens(rs) {
+  const t = rs.map(r => r.tokens).filter(Number.isFinite);
+  return t.length ? Math.round(t.reduce((a, b) => a + b) / t.length).toLocaleString() : '—';
+}
+
+function render() {
+  const runs = [...new Set(rows.map(r => r.run))];
+  if (!runs.includes(selRun)) selRun = runs.at(-1);  // follow the newest run by default
+  $('runs').innerHTML = runs.map(run => {
+    const rs = rows.filter(r => r.run === run), f = rs[0];
+    return `<tr data-run="${esc(run)}" class="${run === selRun ? 'sel' : ''}">
+      <td class="num">${esc(run.replace('T', ' '))}</td><td>${esc(f.model)}</td>
+      <td class="num">${f.num_papers === 0 ? '0 (closed-book)' : f.num_papers}</td>
+      <td class="num">${f.num_papers === 0 ? '—' : f.position}</td>
+      <td class="num">${avgTokens(rs)}</td>
+      <td class="num">${score(rs, 'lexical')}</td><td class="num">${score(rs, 'semantic')}</td>
+      <td class="num"><b>${score(rs)}</b></td><td class="num">${rs.length}/${f.total}</td></tr>`;
+  }).join('');
+
+  const qs = rows.filter(r => r.run === selRun);
+  $('runlabel').textContent = selRun ? `· run ${selRun.replace('T', ' ')}` : '';
+  $('questions').innerHTML = qs.map(r => `<tr data-i="${r.i}" class="${r.i === selQ ? 'sel' : ''}">
+    <td class="num">${r.i}</td><td class="${r.correct ? 'ok' : 'bad'}">${r.correct ? '✓' : '✗'}</td>
+    <td>${esc(r.category)}</td><td>${esc(r.question)}</td>
+    <td class="num">${r.num_papers ? `${r.source_index + 1}/${r.num_papers}` : '—'}</td>
+    <td class="num">${esc(r.tokens)}</td></tr>`).join('');
+}
+
+// Highlight the evidence quote, matching across pypdf's line breaks.
+function highlight(text, quote) {
+  if (!quote) return { html: esc(text), found: false };
+  const pattern = quote.trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+  const m = new RegExp(pattern).exec(text);
+  if (!m) return { html: esc(text), found: false };
+  const end = m.index + m[0].length;
+  return { html: esc(text.slice(0, m.index)) + `<mark id="ev">${esc(m[0])}</mark>` + esc(text.slice(end)), found: true };
+}
+
+async function showQuestion(i) {
+  selQ = i; render();
+  const r = rows.find(x => x.run === selRun && x.i === i);
+  if (!r) return;
+  const pdf = `sample_papers/${encodeURIComponent(r.source_paper)}${r.evidence_page ? `#page=${r.evidence_page}` : ''}`;
+  $('detail').hidden = false;
+  $('detail').innerHTML = `<dl>
+    <dt>Question</dt><dd>${esc(r.question)}</dd>
+    <dt>Reference answer</dt><dd>${esc(r.reference)}</dd>
+    <dt>Model answer · <span class="${r.correct ? 'ok' : 'bad'}">${r.correct ? 'CORRECT' : 'INCORRECT'}</span></dt>
+    <dd>${esc(r.answer.trim())}</dd>
+    <dt>Evidence</dt><dd>${r.evidence ? `“${esc(r.evidence)}”` : '<span class="muted">none in questions.json</span>'}</dd>
+    <dt>Source</dt><dd><a href="${pdf}" target="_blank">${esc(r.source_paper)}${r.evidence_page ? ` — open PDF at page ${r.evidence_page}` : ' — open PDF'}</a></dd>
+  </dl>`;
+  $('papertitle').innerHTML = `${esc(r.source_paper)} <span class="muted">· extracted text the model saw</span>`;
+  try {
+    textCache[r.source_paper] ??= await (await fetch(`extracted/${encodeURIComponent(r.source_paper)}.txt`)).text();
+    const { html, found } = highlight(textCache[r.source_paper], r.evidence);
+    $('paper').innerHTML = (r.evidence && !found ? '⚠ evidence not found in extracted text\n\n' : '') + html;
+    $('ev')?.scrollIntoView({ block: 'center' });
+  } catch { $('paper').textContent = 'Could not load extracted text.'; }
+}
+
+$('runs').onclick = e => { const tr = e.target.closest('tr'); if (tr) { selRun = tr.dataset.run; selQ = null; render(); } };
+$('questions').onclick = e => { const tr = e.target.closest('tr'); if (tr) showQuestion(Number(tr.dataset.i)); };
+
+async function poll() {
+  try {
+    const r = await fetch('benchmark_log.jsonl', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const text = await r.text();
+    $('live').classList.remove('off');
+    if (text === lastText) return;
+    lastText = text;
+    rows = text.split('\n').filter(Boolean).map(l => JSON.parse(l));
+    $('status').textContent = `${rows.length} results · updated ${new Date().toLocaleTimeString()}`;
+    render();
+  } catch { $('live').classList.add('off'); }
+}
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

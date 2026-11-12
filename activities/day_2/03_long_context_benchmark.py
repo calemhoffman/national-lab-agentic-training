@@ -11,6 +11,7 @@ Example:
 import argparse
 import json
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
 from openai import OpenAI
@@ -23,6 +24,13 @@ Answer the question using only information from the papers.
 If the papers do not contain the answer, say that you do not know.
 """
 
+# Used when --num-papers is 0: measures what the model already memorized.
+CLOSED_BOOK_PROMPT = """
+You are a research assistant. Answer the question about an academic paper
+from your own knowledge. Always give your best guess. If you are not
+confident, still answer, then add on a new line: "(Would have said: I don't know)".
+"""
+
 JUDGE_PROMPT = """
 You are grading answers to questions about academic papers.
 You will be given a question, a reference answer, and a candidate answer.
@@ -30,6 +38,36 @@ The candidate is CORRECT if it contains the key facts of the reference answer
 and does not contradict it. Extra detail is fine; missing or wrong key facts
 are not. Reply with exactly one word: CORRECT or INCORRECT.
 """
+
+
+# Read live by benchmark_viewer.html; keeps the last MAX_RUNS runs.
+LOG = Path('benchmark_log.jsonl')
+TEXT_DIR = Path('extracted')  # exact text the model saw, for the viewer to highlight
+MAX_RUNS = 10
+
+
+def squash(text: str) -> str:
+    '''Collapses whitespace so a quote matches across pypdf's line breaks.'''
+    return ' '.join(text.split())
+
+
+def evidence_page(path: Path, quote: str) -> int | None:
+    '''1-based PDF page containing the quote, or None (not found, spans pages, or not a PDF).'''
+    if path.suffix.lower() != '.pdf':
+        return None
+    for number, page in enumerate(PdfReader(path).pages, 1):
+        if squash(quote) in squash(page.extract_text() or ''):
+            return number
+    return None
+
+
+def trim_log(keep: int):
+    '''Drops all but the last `keep` runs from the log.'''
+    if not LOG.exists():
+        return
+    rows = [json.loads(line) for line in LOG.read_text().splitlines() if line]
+    runs = list(dict.fromkeys(r['run'] for r in rows))[-keep:] if keep else []
+    LOG.write_text(''.join(json.dumps(r) + '\n' for r in rows if r['run'] in runs))
 
 
 def read_paper(path: Path) -> str:
@@ -60,7 +98,9 @@ def build_context(papers: dict[str, str], source: str, num_papers: int, position
     sorted order, so changing position only moves the source paper.
     Returns the context and the 0-based index of the source paper.
     '''
-    distractors = [name for name in sorted(papers) if name != source][:num_papers - 1]
+    if num_papers == 0:  # closed-book; [:num_papers - 1] would be [:-1] = all but one
+        return '', -1
+    distractors =[name for name in sorted(papers) if name != source][:num_papers - 1]
     index = round(position * (num_papers - 1))
     order = distractors[:index] + [source] + distractors[index:]
     sections = [f'<paper file="{name}">\n{papers[name]}\n</paper>' for name in order]
@@ -72,7 +112,7 @@ def ask(client: OpenAI, model: str, context: str, question: str):
     Returns the full Response so the caller can read text and token usage.'''
     return client.responses.create(
         model=model,
-        instructions=ANSWER_PROMPT,
+        instructions=ANSWER_PROMPT if context else CLOSED_BOOK_PROMPT,
         input=[{'role': 'user', 'content': f'{context}\n\nQuestion: {question}'}],
     )
 
@@ -99,7 +139,8 @@ def main():
     parser.add_argument('--questions', type=Path, required=True, help='JSON list of {question, answer, category, source_paper}')
     parser.add_argument('-m', '--model', default='beam-1.0-bf16', help='Model under test')
     parser.add_argument('-j', '--judge-model', default='beam-1.0-bf16', help='Model used to grade answers')
-    parser.add_argument('-n', '--num-papers', type=int, required=True, help='Number of papers to put in the context')
+    parser.add_argument('-n', '--num-papers', type=int, required=True,
+                        help='Number of papers to put in the context (0 = closed-book baseline)')
     parser.add_argument('-p', '--position', type=parse_position, default=0.5,
                         help='Where to place the source paper: start, middle, end, or 0-1 (default: middle)')
     args = parser.parse_args()
@@ -109,13 +150,25 @@ def main():
 
     # Read every paper once up front; contexts are assembled per question.
     paths = sorted(p for p in args.papers.iterdir() if p.suffix.lower() in ('.pdf', '.txt'))
-    if not 1 <= args.num_papers <= len(paths):
-        raise SystemExit(f'--num-papers must be between 1 and {len(paths)} (papers found in {args.papers})')
+    if not 0 <= args.num_papers <= len(paths):
+        raise SystemExit(f'--num-papers must be between 0 (closed-book) and {len(paths)} (papers found in {args.papers})')
     papers = {p.name: read_paper(p) for p in paths}
     for q in questions:
         if q['source_paper'] not in papers:
             raise SystemExit(f'source_paper {q["source_paper"]!r} not found in {args.papers}')
 
+    # Spot-check each evidence quote and save the source papers' text for the viewer.
+    TEXT_DIR.mkdir(exist_ok=True)
+    for q in questions:
+        name = q['source_paper']
+        (TEXT_DIR / f'{name}.txt').write_text(papers[name])
+        if 'evidence' in q:
+            if squash(q['evidence']) not in squash(papers[name]):
+                print(f'WARNING: evidence not found in extracted text of {name}: {q["evidence"]!r}')
+            q['evidence_page'] = evidence_page(args.papers / name, q['evidence'])
+
+    trim_log(MAX_RUNS - 1)
+    run = datetime.now().isoformat(timespec='seconds')
     print(f'Context: {args.num_papers} papers, source paper at position {args.position}')
 
     # category -> [num_correct, num_total]
@@ -137,6 +190,14 @@ def main():
               f'| source paper {index + 1}/{args.num_papers} | input tokens: {tokens}')
         print(f'  Q: {q["question"]}')
         print(f'  A: {answer.strip()}')
+        with LOG.open('a') as f:  # one line per question so the viewer updates live
+            f.write(json.dumps({
+                'run': run, 'model': args.model, 'num_papers': args.num_papers, 'position': args.position,
+                'i': i, 'total': len(questions), 'category': q['category'], 'question': q['question'],
+                'reference': q['answer'], 'answer': answer, 'correct': bool(correct), 'tokens': tokens,
+                'source_paper': q['source_paper'], 'source_index': index,
+                'evidence': q.get('evidence'), 'evidence_page': q.get('evidence_page'),
+            }) + '\n')
 
     print('\n=== Results by category ===')
     for category, (num_correct, total) in sorted(scores.items()):

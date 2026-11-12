@@ -1,0 +1,44 @@
+[
+  {
+    "question": "What hitherto overlooked term was shown to play a major role in the large mirror energy difference of the 13/2- states in the A=35 mirror pair 35Ar/35Cl?",
+    "answer": "The electromagnetic spin-orbit term.",
+    "category": "lexical",
+    "source_paper": "Ekman_2004_PRL_A35_Isospin_Breaking.pdf",
+    "evidence": "hitherto overlooked electromagnetic spin-orbit term is shown to play a major role"
+  },
+  {
+    "question": "What beam and target combination plus output reaction channel was used to populate the argon-35 nucleus?",
+    "answer": "A 24Mg beam on 16O (oxygen contamination in the 40Ca target, not the 40Ca itself), with 35Ar populated via the alpha + one neutron (alpha-1n) evaporation channel.",
+    "category": "semantic",
+    "source_paper": "Ekman_2004_PRL_A35_Isospin_Breaking.pdf",
+    "evidence": "However, oxygen was present in the target, giving rise to the reaction"
+  },
+  {
+    "question": "The lifetimes of 39Ca and 39K were measured using what plunger and spectrograph?",
+    "answer": "The TRIPLEX plunger and the S800 spectrograph.",
+    "category": "lexical",
+    "source_paper": "Sanchez_2024_PRC_A39_Mirror_Lifetimes_BE2.pdf",
+    "evidence": "the TRIPLEX plunger, the GRETINA array, and the S800 spectrograph"
+  },
+  {
+    "question": "A mirror-pair lifetime study near the doubly magic calcium-40 found the quadrupole decay in the proton-rich partner to be stronger than shell-model calculations predicted. What did the authors conclude this implies about which nucleons are excited across the closed shells?",
+    "answer": "Both protons and neutrons contribute to core excitations across the Z = N = 20 shell gaps.",
+    "category": "semantic",
+    "source_paper": "Sanchez_2024_PRC_A39_Mirror_Lifetimes_BE2.pdf",
+    "evidence": "pointing to both proton and neutron contributions to core excitations across the Z = N = 20 shell gaps"
+  },
+  {
+    "question": "What mirror energy difference do VS-IMSRG calculations predict for the 0+2 excited states of 22Si and 22O?",
+    "answer": "About -1362 keV (a large negative MED).",
+    "category": "lexical",
+    "source_paper": "Li_2023_PRC_MED_AbInitio_IMSRG.pdf",
+    "evidence": "is present in the 0 + 2 excited states of 22Si and 22O"
+  },
+  {
+    "question": "What regions do the in-medium calculations use for the mass 22 mirror nuclei?",
+    "answer": "The full sd-shell valence space, for both valence protons and valence neutrons.",
+    "category": "semantic",
+    "source_paper": "Li_2023_PRC_MED_AbInitio_IMSRG.pdf",
+    "evidence": "using full sd- and pf -shell valence spaces for both valence protons and valence neutrons"
+  }
+]

@@ -136,3 +136,5 @@ activities/day_2/sessions.jsonl
 
 # Local paper corpus (copyrighted / unpublished)
 activities/day_2/sample_papers/
+activities/day_2/benchmark_log.jsonl
+activities/day_2/extracted/

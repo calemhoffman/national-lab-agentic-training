@@ -42,7 +42,9 @@ You are a research assistant answering questions about a collection of
 academic papers. You cannot see the papers directly. Use the search_papers
 tool to retrieve relevant passages; you may search several times with
 different wording. Answer using only information from the retrieved passages.
-If you cannot find the answer, say that you do not know.
+Answer as soon as a retrieved passage contains the answer; do not keep
+searching to confirm it. Most questions need one to three searches.
+If you cannot find the answer after a few searches, say that you do not know.
 """
 
 JUDGE_PROMPT = """
@@ -106,8 +108,18 @@ def ingest(papers: dict[str, str], embed_client: OpenAI, embed_model: str) -> ch
     '''Chunks every paper, embeds the chunks, and stores them in a fresh
     in-memory Chroma collection. embedding_function=None tells Chroma we will
     supply the vectors ourselves instead of using its built-in model.'''
-
-    # TODO: Ingest papers into ChromaDB
+    client = chromadb.Client()
+    collection = client.create_collection('papers', embedding_function=None)
+    for name, text in papers.items():
+        chunks = chunk_text(text)
+        collection.add(
+            ids=[f'{name}:{i}' for i in range(len(chunks))],  # ids must be unique across the collection
+            documents=chunks,
+            embeddings=embed(embed_client, embed_model, chunks, DOCUMENT_PREFIX),
+            metadatas=[{'paper': name}] * len(chunks),
+        )
+        print(f'  ingested {name}: {len(chunks)} chunks')
+    return collection
 
 
 @function_tool
@@ -120,8 +132,13 @@ def search_papers(ctx: RunContextWrapper[SearchContext], query: str, k: int = 5)
         query: What to search for.
         k: Number of passages to return (default 5).
     '''
-    
-    # TODO: Write a search tool to query for passages to append to the context
+    c = ctx.context
+    vector = embed(c.embed_client, c.embed_model, [query], QUERY_PREFIX)
+    results = c.collection.query(query_embeddings=vector, n_results=k)
+    # query() returns one list per query vector; we sent one.
+    docs, metas = results['documents'][0], results['metadatas'][0]
+    c.retrieved_papers.update(m['paper'] for m in metas)
+    return '\n\n'.join(f'[{m["paper"]}]\n{d}' for d, m in zip(docs, metas))
 
 
 def ask(agent: Agent[SearchContext], context: SearchContext, question: str) -> tuple[str, int, int]:
@@ -166,7 +183,7 @@ def main():
     parser.add_argument('--papers', type=Path, required=True, help='Folder of .pdf/.txt papers')
     parser.add_argument('--questions', type=Path, required=True,
                         help='JSON list of {question, answer, category, source_paper}')
-    parser.add_argument('-m', '--model', default='inkling-bf16', help='Model under test')
+    parser.add_argument('-m', '--model', default='beam-1.0-bf16', help='Model under test')
     parser.add_argument('-j', '--judge-model', default='beam-1.0-bf16', help='Model used to grade answers')
     parser.add_argument('-e', '--embedding-model', default='google/embeddinggemma-300m', help='Embedding model')
     parser.add_argument('--embedding-base-url', default=SOPHIA_BASE_URL,
