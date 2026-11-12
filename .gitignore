@@ -127,3 +127,5 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+# Coding agent session log
+activities/day_2/agent_log.jsonl

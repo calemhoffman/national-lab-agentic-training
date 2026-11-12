@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Viewer</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #fff; --fg: #1d1d1f; --muted: #6b6b70; --line: #e2e2e0;
+    --user: #2563eb; --asst: #a16207; --tool: #7c3aed; --ok: #15803d; --bad: #b91c1c;
+    --add-bg: #e7f6ec; --del-bg: #fbe9e9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416; --card: #1d1d20; --fg: #ececee; --muted: #9a9aa2; --line: #2e2e33;
+      --user: #60a5fa; --asst: #facc15; --tool: #a78bfa; --ok: #4ade80; --bad: #f87171;
+      --add-bg: #12301d; --del-bg: #3a1616;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
+  header { position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line);
+           padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; z-index: 1; }
+  header h1 { font-size: 16px; margin: 0; }
+  .stat { color: var(--muted); }
+  .stat b { color: var(--fg); }
+  .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .live.off { background: var(--bad); }
+  main { display: grid; grid-template-columns: 1fr 260px; gap: 16px; padding: 16px; max-width: 1200px; margin: 0 auto; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } aside { order: -1; } }
+  .ev { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--line);
+        border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; }
+  .ev .k { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .ev .time { float: right; color: var(--muted); font-size: 12px; }
+  .user { border-left-color: var(--user); } .user .k { color: var(--user); }
+  .assistant { border-left-color: var(--asst); } .assistant .k { color: var(--asst); }
+  .tool_call { border-left-color: var(--tool); } .tool_call .k { color: var(--tool); }
+  .tool_result.ok { border-left-color: var(--ok); } .tool_result.ok .k { color: var(--ok); }
+  .tool_result.bad { border-left-color: var(--bad); } .tool_result.bad .k { color: var(--bad); }
+  .badge { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 9px; margin-left: 6px;
+           border: 1px solid currentColor; text-transform: none; letter-spacing: 0; }
+  .badge.auto { color: var(--ok); } .badge.asked { color: var(--asst); } .badge.redacted { color: var(--tool); }
+  .usage { background: none; border: 0; padding: 0 0 0 16px; margin: -4px 0 8px; color: var(--muted); font-size: 12px; }
+  #costbox div { display: flex; justify-content: space-between; gap: 8px; }
+  .round { background: none; border: 0; padding: 2px 0; color: var(--muted); font-size: 12px; }
+  pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto;
+        font: 12px/1.4 ui-monospace, Menlo, monospace; }
+  .text { white-space: pre-wrap; margin-top: 4px; }
+  .del { background: var(--del-bg); } .add { background: var(--add-bg); }
+  aside .box { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; }
+  aside h2 { font-size: 13px; margin: 0 0 6px; }
+  aside ul { margin: 0; padding-left: 18px; word-break: break-all; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="live" id="live"></span> Coding agent</h1>
+  <span class="stat">model <b id="model">–</b></span>
+  <span class="stat">round <b id="round">–</b></span>
+  <span class="stat">tool calls <b id="ncalls">0</b> <span id="nauto"></span></span>
+  <span class="stat">errors <b id="nerr">0</b></span>
+  <span class="stat">redacted <b id="nred">0</b></span>
+  <span class="stat">tokens <b id="tok">0 in · 0 out</b></span>
+  <span class="stat">est. cost <b id="cost">$0.0000</b></span>
+</header>
+<main>
+  <section id="timeline"><p class="empty">Waiting for agent_log.jsonl… start the agent.</p></section>
+  <aside>
+    <div class="box"><h2>Cost</h2><div id="costbox" class="empty">no requests yet</div></div>
+    <div class="box"><h2>Files read</h2><ul id="read"></ul></div>
+    <div class="box"><h2>Files edited</h2><ul id="edited"></ul></div>
+    <div class="box"><h2>Commands</h2><ul id="cmds"></ul></div>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+let lastText = "";
+
+const fmt = n => n.toLocaleString();
+const money = n => "$" + n.toFixed(4);
+
+function costRows(last, price, requests) {
+  const box = $("costbox"); box.replaceChildren(); box.className = "";
+  const row = (k, v) => { const d = el("div"); d.append(el("span", null, k), el("b", null, v)); box.append(d); };
+  row("requests", fmt(requests));
+  row("input tokens", fmt(last.total_input));
+  row("output tokens", fmt(last.total_output));
+  row("input cost", money(last.total_input * price.input / 1e6));
+  row("output cost", money(last.total_output * price.output / 1e6));
+  row("total", money(last.cost));
+  box.append(el("p", "empty", `${price.model}: $${price.input}/M in, $${price.output}/M out`));
+}
+
+function parseArgs(s) { try { return JSON.parse(s); } catch { return null; } }
+
+// Results that start with "Error", a denial, or a non-zero exit code count as failures.
+function failed(out) {
+  const m = /^exit code: (\d+)/.exec(out);
+  return out.startsWith("Error") || out.startsWith("The user denied") || (m && m[1] !== "0");
+}
+
+function card(ev) {
+  const c = el("div", "ev " + ev.kind);
+  c.append(el("span", "time", new Date(ev.t * 1000).toLocaleTimeString()));
+  if (ev.kind === "round") { c.textContent = `— round ${ev.n} / ${ev.max_iter} —`; return c; }
+  if (ev.kind === "usage") {
+    const cached = ev.cached ? ` (${fmt(ev.cached)} cached)` : "";
+    c.textContent = `↳ request: ${fmt(ev.input)} in${cached} · ${fmt(ev.output)} out · session ${money(ev.cost)}`;
+    return c;
+  }
+  if (ev.kind === "user" || ev.kind === "assistant") {
+    c.append(el("div", "k", ev.kind), el("div", "text", ev.text));
+  } else if (ev.kind === "tool_call") {
+    const a = parseArgs(ev.args);
+    const k = el("div", "k", "call · " + ev.name);
+    if (ev.auto !== undefined) k.append(el("span", "badge " + (ev.auto ? "auto" : "asked"), ev.auto ? "auto-approved" : "asked you"));
+    c.append(k);
+    if (ev.name === "edit_file" && a) {
+      c.append(el("div", "text", a.path + (a.old_content ? "" : "  (append)")));
+      if (a.old_content) c.append(el("pre", "del", a.old_content));
+      c.append(el("pre", "add", a.new_content));
+    } else if (ev.name === "run_command" && a) {
+      c.append(el("pre", null, "$ " + a.cmd));
+    } else {
+      c.append(el("pre", null, a ? JSON.stringify(a, null, 2) : ev.args));
+    }
+  } else if (ev.kind === "tool_result") {
+    c.classList.add(failed(ev.output) ? "bad" : "ok");
+    const k = el("div", "k", "result · " + ev.name);
+    if (ev.redacted) k.append(el("span", "badge redacted", `${ev.redacted} redacted`));
+    c.append(k, el("pre", null, ev.output));
+  } else if (ev.kind === "stopped") {
+    c.classList.add("tool_result", "bad");
+    c.append(el("div", "k", `stopped after ${ev.max_iter} rounds`));
+  } else {
+    return null;
+  }
+  return c;
+}
+
+function fillList(id, items) {
+  const ul = $(id); ul.replaceChildren();
+  if (!items.size) ul.append(el("li", "empty", "none"));
+  items.forEach(x => ul.append(el("li", null, x)));
+}
+
+function render(events) {
+  const tl = $("timeline"), read = new Set(), edited = new Set(), cmds = new Set();
+  let calls = 0, autos = 0, errs = 0, reds = 0, round = "–", price = null, lastUsage = null, requests = 0;
+  tl.replaceChildren();
+  for (const ev of events) {
+    if (ev.kind === "session") { $("model").textContent = ev.model; price = ev.price; }
+    if (ev.kind === "usage") { lastUsage = ev; requests++; }
+    if (ev.kind === "round") round = `${ev.n} / ${ev.max_iter}`;
+    if (ev.kind === "tool_call") {
+      calls++;
+      if (ev.auto) autos++;
+      const a = parseArgs(ev.args) || {};
+      if (ev.name === "read_file") read.add(a.path);
+      if (ev.name === "edit_file") edited.add(a.path);
+      if (ev.name === "run_command") cmds.add(a.cmd);
+    }
+    if (ev.kind === "tool_result" && failed(ev.output)) errs++;
+    if (ev.kind === "tool_result") reds += ev.redacted || 0;
+    const c = card(ev);
+    if (c) tl.append(c);
+  }
+  if (!events.length) tl.append(el("p", "empty", "Log is empty — say something to the agent."));
+  $("round").textContent = round; $("ncalls").textContent = calls; $("nred").textContent = reds;
+  $("nauto").textContent = calls ? `(${autos} auto · ${calls - autos} asked)` : ""; $("nerr").textContent = errs;
+  if (lastUsage) {
+    $("tok").textContent = `${fmt(lastUsage.total_input)} in · ${fmt(lastUsage.total_output)} out`;
+    $("cost").textContent = money(lastUsage.cost);
+    if (price) costRows(lastUsage, price, requests);
+  }
+  fillList("read", read); fillList("edited", edited); fillList("cmds", cmds);
+}
+
+async function poll() {
+  try {
+    const r = await fetch("agent_log.jsonl", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    const text = await r.text();
+    $("live").classList.remove("off");
+    if (text !== lastText) {
+      const atBottom = innerHeight + scrollY >= document.body.scrollHeight - 40;
+      lastText = text;
+      render(text.split("\n").filter(Boolean).map(l => JSON.parse(l)));
+      if (atBottom) scrollTo(0, document.body.scrollHeight);
+    }
+  } catch { $("live").classList.add("off"); }
+}
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>
