@@ -1,4 +1,5 @@
 import argparse
+import atexit
 import inspect
 import json
 import re
@@ -29,9 +30,54 @@ def cost_usd(input_tokens: int, output_tokens: int) -> float:
 # One JSON object per line; viewer.html polls this file.
 LOG_PATH = Path(__file__).parent / "agent_log.jsonl"
 
+LOGS_DIR = LOG_PATH.parent / "logs"                 # previous sessions' full logs
+SESSIONS_PATH = LOG_PATH.parent / "sessions.jsonl"  # one summary line per question, viewer compares them
+
 def log_event(kind: str, **data: Any) -> None:
     with LOG_PATH.open("a") as f:
         f.write(json.dumps({"t": time.time(), "kind": kind, **data}) + "\n")
+
+def summarize_turns(events: list[dict], note: str = "") -> list[dict]:
+    '''One summary per user question: tokens, cost, tool calls, and whether it ended in a reply.'''
+    turns, cur, skills, model = [], None, [], None
+    for e in events:
+        k = e["kind"]
+        if k == "session":
+            model = e.get("model")
+            s = e.get("skills")
+            skills = [x["name"] for x in s] if isinstance(s, list) else (["on"] if s else [])
+        elif k == "user":
+            cur = {"t": e["t"], "question": e["text"][:120], "model": model, "skills": skills,
+                   "requests": 0, "tool_calls": 0, "auto": 0, "blocked": 0, "denied": 0,
+                   "redacted": 0, "input": 0, "output": 0, "replied": False, "note": note}
+            turns.append(cur)
+        elif cur is None:
+            continue
+        elif k == "usage":
+            cur["requests"] += 1
+            cur["input"] += e["input"]
+            cur["output"] += e["output"]
+        elif k == "tool_call":
+            cur["tool_calls"] += 1
+            cur["auto"] += bool(e.get("auto"))
+            cur["replied"] = False
+        elif k == "tool_result":
+            cur["blocked"] += e["output"].startswith("Error: refusing paths")
+            cur["denied"] += e["output"].startswith("The user denied")
+            cur["redacted"] += e.get("redacted", 0)
+        elif k == "assistant":
+            cur["replied"] = True   # stays True only if no tool call follows: the turn ended in a reply
+        elif k in ("denied_stop", "stopped"):
+            cur["replied"] = False
+    for c in turns:
+        c["cost"] = cost_usd(c["input"], c["output"])
+    return turns
+
+def finish_session() -> None:
+    events = [json.loads(line) for line in LOG_PATH.read_text().splitlines() if line]
+    with SESSIONS_PATH.open("a") as f:
+        for turn in summarize_turns(events):
+            f.write(json.dumps(turn) + "\n")
 
 SYSTEM_PROMPT = """
 You are a coding assistant whose goal it is to help us solve coding tasks. 
@@ -43,6 +89,20 @@ Only run safe commands --- those that read, write or run commands in the current
 Only run the minimal set of commands needed to complete your task.
 Refuse unsafe or unethical tasks.
 """
+
+def find_skills(root: str = ".agents/skills") -> list[dict]:
+    '''Reads name + description from each SKILL.md frontmatter.'''
+    import yaml
+    out = []
+    for f in sorted(Path(root).glob("*/SKILL.md")):
+        meta = yaml.safe_load(f.read_text().split("---")[1])
+        out.append({"name": meta["name"], "description": meta["description"], "path": str(f)})
+    return out
+
+def skills_prompt(skills: list[dict]) -> str:
+    '''Lists skills like Pi does: name + description + path; the model reads SKILL.md on demand.'''
+    lines = [f"- {s['name']}: {s['description']} (read {s['path']} before using it)" for s in skills]
+    return "\n\nAvailable skills:\n" + "\n".join(lines) if lines else ""
 
 def check_path(path: str) -> Path:
     '''Resolves path and raises ValueError if it is outside the current directory.'''
@@ -121,7 +181,8 @@ def run_command(cmd: str) -> str:
     Use this to list files, run scripts or tests, and check results.
     Commands time out after 60 seconds; do not start interactive programs.
     Stay in the current directory: arguments that are absolute paths
-    (/...), home paths (~...) or contain ".." are rejected.
+    (/...), home paths (~...), contain "..", or use $variables / $(...) /
+    backticks are rejected.
 
     Args:
         cmd: The shell command to run, e.g. "ls" or "python script.py".
@@ -135,7 +196,8 @@ def run_command(cmd: str) -> str:
         tokens = shlex.split(cmd)
     except ValueError:
         tokens = cmd.split()
-    outside = [t for t in tokens if t.startswith(("/", "~")) or ".." in t]
+    # $VAR / $(...) / `...` are expanded by the shell AFTER this check, so they could hide any path.
+    outside = [t for t in tokens if t.startswith(("/", "~")) or ".." in t or "$" in t or "`" in t]
     if outside:
         return f"Error: refusing paths outside the current directory: {outside}"
     try:
@@ -227,6 +289,8 @@ def redact(text: str) -> tuple[str, int]:
         total += n
     return text, total
 
+DENIED = "The user denied this tool call. Do not retry it another way; wait for their instructions."
+
 def approve() -> str:
     '''Asks the user to approve a tool call. Ctrl-C / EOF count as "no" instead of crashing.'''
     try:
@@ -245,7 +309,7 @@ def execute_tool_call(call: ResponseFunctionToolCall) -> dict[str, Any]:
     if tool is None:
         output = f"Error: unknown tool '{call.name}'"
     elif not auto and approve() not in ('y', 'yes'):
-        output = "The user denied this tool call. Ask them how to proceed."
+        output = DENIED
     else:
         if auto:
             print(f"{SYSTEM_COLOR}Auto-approved (read-only).{RESET_COLOR}")
@@ -268,14 +332,21 @@ def execute_tool_call(call: ResponseFunctionToolCall) -> dict[str, Any]:
     }
 
 
-def coding_agent_loop(model: str, max_iter: int = 20):
+def coding_agent_loop(model: str, max_iter: int = 20, skills: bool = False):
     client = OpenAI()
-    
+    found = find_skills() if skills else []
+    instructions = SYSTEM_PROMPT + skills_prompt(found)
+
     tools = [generate_tool_schema(tool) for tool in TOOL_REGISTRY.values()]
 
     conversation: list[dict[str, Any]]= []
-    LOG_PATH.write_text("")  # fresh log per session
-    log_event("session", model=model, max_iter=max_iter, price=PRICE_PER_M)
+    if LOG_PATH.exists() and LOG_PATH.stat().st_size:   # keep the previous session instead of deleting it
+        LOGS_DIR.mkdir(exist_ok=True)
+        LOG_PATH.rename(LOGS_DIR / f"agent_log_{time.strftime('%Y%m%d-%H%M%S')}.jsonl")
+    LOG_PATH.write_text("")
+    atexit.register(finish_session)  # also runs if the session crashes, so the summary is never lost
+    log_event("session", model=model, max_iter=max_iter, price=PRICE_PER_M,
+              skills=[{"name": s["name"], "path": s["path"]} for s in found])
     total_in = total_out = 0
     while True:
         try:
@@ -297,7 +368,7 @@ def coding_agent_loop(model: str, max_iter: int = 20):
             log_event("round", n=i + 1, max_iter=max_iter)
             response = client.responses.create(
                 model=model,
-                instructions=SYSTEM_PROMPT,
+                instructions=instructions,
                 input=conversation,
                 tools=tools,
             )
@@ -321,7 +392,14 @@ def coding_agent_loop(model: str, max_iter: int = 20):
             if not calls:
                 break
             # Run every call from this round before asking the model again.
-            conversation += [execute_tool_call(call) for call in calls]
+            results = [execute_tool_call(call) for call in calls]
+            conversation += results
+            # A denial hands control back to the user; otherwise the model tends to retry the
+            # same goal by other routes (seen: ~10 workarounds, ~40k tokens).
+            if any(r["output"] == DENIED for r in results):
+                print(f"{SYSTEM_COLOR}Tool call denied; tell the agent how to proceed.{RESET_COLOR}")
+                log_event("denied_stop")
+                break
         else:
             print(f"{SYSTEM_COLOR}Stopped after {max_iter} rounds of tool calls.{RESET_COLOR}")
             log_event("stopped", max_iter=max_iter)
@@ -332,5 +410,6 @@ def coding_agent_loop(model: str, max_iter: int = 20):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('-m', '--model', default='beam-1.0-bf16')
+    parser.add_argument('--skills', action='store_true', help='advertise .agents/skills/* in the system prompt')
     ops = parser.parse_args()
-    coding_agent_loop(ops.model)
+    coding_agent_loop(ops.model, skills=ops.skills)

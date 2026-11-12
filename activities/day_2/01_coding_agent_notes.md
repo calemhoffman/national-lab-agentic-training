@@ -155,6 +155,42 @@ uv run python test_tool_limits.py     # truncate, paging, cost math
 uv run python test_safe_commands.py   # 51 classifier cases + 13 redaction cases
 ```
 
+### Activity 02 preview: the `med-budget` skill
+A skill in `.agents/skills/med-budget/` (Pi format: `SKILL.md` with `name` +
+`description` frontmatter, `scripts/`, `references/`). It wraps the external
+`med_calc` package (path from `MED_CALC_DIR`, never hard-coded) to give the
+MED decomposition per state vs measured MEDs, with trust flags.
+- **Test first, then build:** 10 pre-build checks found that `med.compute()` disagrees
+  with `run_sequence` (-253.5 vs -316.1 keV), `run_sequence.MED_EXP` is missing
+  6 measured states, `med.dat` is easy to misparse, and bad inputs aren't rejected.
+  The wrapper avoids all four.
+- The skill **copies no data** into this repo; it reads the vault at run time, read-only.
+- `--skills` flag on `01_coding_agent.py` mimics Pi: name + description + path go
+  into the system prompt; the model reads `SKILL.md` itself when the task matches.
+
+**With vs without the skill, same question:**
+
+| | with skill | without |
+|---|---|---|
+| tool calls | 4 | 20 |
+| input tokens | ~12.5k | 62.9k |
+| answer | correct table + all caveats | none |
+
+### Two more safety fixes found by the no-skill run
+- **`$VAR` bypassed the path check:** `cd "$MED_CALC_DIR"` passed the literal-text
+  check, then the shell expanded it to a path outside the folder. Fix: `run_command` refuses
+  any word containing `$` or a backtick.
+- **Denial → the model tried workarounds** (~10 retries, ~40k tokens, twice). Fix: a denial
+  ends the round (`denied_stop`), and the user speaks next. The same question then stopped at 1.6k tokens.
+- **Process lesson:** I piped `y` approvals blindly and that let `env | sort` through.
+  Redaction caught the API key, but blind approval defeats the approval prompt.
+
+### Dashboard additions
+Skills on/off + per-skill call counts, `skill` / `blocked` / `denied` badges,
+the denial-stop card, and a **Compare questions** panel: one row per question
+from `sessions.jsonl` (written at exit via `atexit`; previous logs kept in `logs/`),
+with an input-token bar, cost, and replied / no reply.
+
 ---
 
 ## 3. How to run it
@@ -167,6 +203,10 @@ uv run python -m http.server 8000 --bind 127.0.0.1 -d activities/day_2
 # Terminal 2 — agent (run from the folder you want it confined to)
 source alcf_env.sh
 uv run python activities/day_2/01_coding_agent.py
+
+# with skills advertised (needs MED_CALC_DIR for med-budget)
+export MED_CALC_DIR=/path/to/med_calc
+uv run python activities/day_2/01_coding_agent.py --skills
 ```
 
 ---
@@ -284,6 +324,13 @@ that returns a page with an API key). Per-tool redaction is easy to forget.
 - [x] ~~Auto-approve read-only tools~~ (Ext 3).
 - [ ] A dedicated `grep`/search tool instead of relying on `run_command`.
 - [ ] Unit tests for `edit_file` / `check_path`.
+
+**From the skill work:**
+- [ ] `med-budget` v2: `--inverse` (C2S needed to match a measured MED) and `--band` (r0 / quenching range from `systems.yaml`).
+- [ ] Vault: fix or retire `med.compute()` (no E_Cr screening); drop `run_sequence.MED_EXP` in favour of `systems.yaml`.
+- [ ] Vault: per-value sources (and later uncertainties) in `systems.yaml`.
+- [ ] Classifier: allow `2>/dev/null`; consider auto-approving `uv run python .agents/skills/*/scripts/*` (trusted, reviewed code).
+- [ ] The README asks for the skill to be tried in Pi itself (not installed yet).
 
 **Still to do from the README:** task (2) — find an arXiv paper, produce multiple
 reviews, then a unified score. Good end-to-end test of all the extensions.

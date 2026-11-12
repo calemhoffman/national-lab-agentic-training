@@ -129,3 +129,10 @@ dmypy.json
 .pyre/
 # Coding agent session log
 activities/day_2/agent_log.jsonl
+
+# Coding agent session history
+activities/day_2/logs/
+activities/day_2/sessions.jsonl
+
+# Local paper corpus (copyrighted / unpublished)
+activities/day_2/sample_papers/

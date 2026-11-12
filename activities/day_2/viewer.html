@@ -17,7 +17,25 @@
       --add-bg: #12301d; --del-bg: #3a1616;
     }
   }
+  :root { --bar: #2563eb; }  /* validated: light surface, single series */
+  @media (prefers-color-scheme: dark) { :root { --bar: #3b82f6; } }  /* validated: dark surface */
   * { box-sizing: border-box; }
+  .compare { max-width: 1200px; margin: 16px auto 0; padding: 0 16px; }
+  .compare h2 { font-size: 14px; margin: 0 0 8px; }
+  .muted { color: var(--muted); font-weight: 400; }
+  .scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+  .compare table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .compare th, .compare td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .compare th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+  .compare tr:last-child td { border-bottom: 0; }
+  .compare .w { min-width: 200px; }
+  .compare .q { max-width: 340px; }
+  .compare .sub { color: var(--muted); font-size: 11px; }
+  .barcell { display: flex; align-items: center; gap: 8px; }
+  .track { flex: 1; height: 10px; }
+  .bar { height: 10px; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .icon-ok { color: var(--ok); } .icon-bad { color: var(--bad); }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
   header { position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line);
            padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; z-index: 1; }
@@ -40,6 +58,7 @@
   .badge { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 9px; margin-left: 6px;
            border: 1px solid currentColor; text-transform: none; letter-spacing: 0; }
   .badge.auto { color: var(--ok); } .badge.asked { color: var(--asst); } .badge.redacted { color: var(--tool); }
+  .badge.skill { color: var(--user); } .badge.blocked, .badge.denied { color: var(--bad); }
   .usage { background: none; border: 0; padding: 0 0 0 16px; margin: -4px 0 8px; color: var(--muted); font-size: 12px; }
   #costbox div { display: flex; justify-content: space-between; gap: 8px; }
   .round { background: none; border: 0; padding: 2px 0; color: var(--muted); font-size: 12px; }
@@ -59,15 +78,27 @@
   <span class="stat">model <b id="model">–</b></span>
   <span class="stat">round <b id="round">–</b></span>
   <span class="stat">tool calls <b id="ncalls">0</b> <span id="nauto"></span></span>
+  <span class="stat">skills <b id="skills">off</b></span>
   <span class="stat">errors <b id="nerr">0</b></span>
+  <span class="stat">blocked <b id="nblk">0</b></span>
+  <span class="stat">denied <b id="nden">0</b></span>
   <span class="stat">redacted <b id="nred">0</b></span>
   <span class="stat">tokens <b id="tok">0 in · 0 out</b></span>
   <span class="stat">est. cost <b id="cost">$0.0000</b></span>
 </header>
+<section id="compare" class="compare" hidden>
+  <h2>Compare questions <span class="muted">· one row per question, from sessions.jsonl · bar = input tokens</span></h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Question</th><th>Skills</th><th>Tool calls</th><th>Blocked / denied</th>
+      <th class="w">Input tokens</th><th>Output</th><th>Cost</th><th>Outcome</th></tr></thead>
+    <tbody id="cmpbody"></tbody>
+  </table></div>
+</section>
 <main>
   <section id="timeline"><p class="empty">Waiting for agent_log.jsonl… start the agent.</p></section>
   <aside>
     <div class="box"><h2>Cost</h2><div id="costbox" class="empty">no requests yet</div></div>
+    <div class="box"><h2>Skills</h2><ul id="skilllist"></ul></div>
     <div class="box"><h2>Files read</h2><ul id="read"></ul></div>
     <div class="box"><h2>Files edited</h2><ul id="edited"></ul></div>
     <div class="box"><h2>Commands</h2><ul id="cmds"></ul></div>
@@ -101,6 +132,17 @@ function failed(out) {
   return out.startsWith("Error") || out.startsWith("The user denied") || (m && m[1] !== "0");
 }
 
+// Which skill (if any) a tool call touches, from its .agents/skills/<name>/ path.
+function skillOf(args) {
+  const m = /\.agents\/skills\/([a-z0-9-]+)\//.exec(args || "");
+  return m ? m[1] : null;
+}
+function resultStatus(out) {
+  if (out.startsWith("Error: refusing paths")) return "blocked";
+  if (out.startsWith("The user denied")) return "denied";
+  return null;
+}
+
 function card(ev) {
   const c = el("div", "ev " + ev.kind);
   c.append(el("span", "time", new Date(ev.t * 1000).toLocaleTimeString()));
@@ -116,6 +158,8 @@ function card(ev) {
     const a = parseArgs(ev.args);
     const k = el("div", "k", "call · " + ev.name);
     if (ev.auto !== undefined) k.append(el("span", "badge " + (ev.auto ? "auto" : "asked"), ev.auto ? "auto-approved" : "asked you"));
+    const skill = skillOf(ev.args);
+    if (skill) k.append(el("span", "badge skill", "skill · " + skill));
     c.append(k);
     if (ev.name === "edit_file" && a) {
       c.append(el("div", "text", a.path + (a.old_content ? "" : "  (append)")));
@@ -130,7 +174,12 @@ function card(ev) {
     c.classList.add(failed(ev.output) ? "bad" : "ok");
     const k = el("div", "k", "result · " + ev.name);
     if (ev.redacted) k.append(el("span", "badge redacted", `${ev.redacted} redacted`));
+    const st = resultStatus(ev.output);
+    if (st) k.append(el("span", "badge " + st, st === "blocked" ? "blocked by path check" : "denied by you"));
     c.append(k, el("pre", null, ev.output));
+  } else if (ev.kind === "denied_stop") {
+    c.classList.add("tool_result", "bad");
+    c.append(el("div", "k", "round ended after denial · waiting for your instructions"));
   } else if (ev.kind === "stopped") {
     c.classList.add("tool_result", "bad");
     c.append(el("div", "k", `stopped after ${ev.max_iter} rounds`));
@@ -148,10 +197,14 @@ function fillList(id, items) {
 
 function render(events) {
   const tl = $("timeline"), read = new Set(), edited = new Set(), cmds = new Set();
-  let calls = 0, autos = 0, errs = 0, reds = 0, round = "–", price = null, lastUsage = null, requests = 0;
+  let calls = 0, autos = 0, errs = 0, reds = 0, blk = 0, den = 0, round = "–", price = null, lastUsage = null, requests = 0;
+  let skills = [];
+  const skillUses = {};
   tl.replaceChildren();
   for (const ev of events) {
-    if (ev.kind === "session") { $("model").textContent = ev.model; price = ev.price; }
+    if (ev.kind === "session") { $("model").textContent = ev.model; price = ev.price; skills = Array.isArray(ev.skills) ? ev.skills : []; }
+    if (ev.kind === "tool_call") { const s = skillOf(ev.args); if (s) skillUses[s] = (skillUses[s] || 0) + 1; }
+    if (ev.kind === "tool_result") { const st = resultStatus(ev.output); if (st === "blocked") blk++; if (st === "denied") den++; }
     if (ev.kind === "usage") { lastUsage = ev; requests++; }
     if (ev.kind === "round") round = `${ev.n} / ${ev.max_iter}`;
     if (ev.kind === "tool_call") {
@@ -175,17 +228,59 @@ function render(events) {
     $("cost").textContent = money(lastUsage.cost);
     if (price) costRows(lastUsage, price, requests);
   }
+  $("nblk").textContent = blk; $("nden").textContent = den;
+  $("skills").textContent = skills.length ? `on (${skills.length})` : "off";
+  fillList("skilllist", new Set(skills.map(s => `${s.name} — ${skillUses[s.name] ? skillUses[s.name] + " calls" : "not used"}`)));
   fillList("read", read); fillList("edited", edited); fillList("cmds", cmds);
 }
 
+let lastSessions = "";
+
+function renderCompare(rows) {
+  const body = $("cmpbody"); body.replaceChildren();
+  $("compare").hidden = !rows.length;
+  const max = Math.max(1, ...rows.map(r => r.input));
+  for (const r of [...rows].reverse()) {   // newest first
+    const tr = el("tr");
+    const q = el("td", "q"); q.append(el("div", null, r.question));
+    q.append(el("div", "sub", new Date(r.t * 1000).toLocaleString() + (r.note ? " · " + r.note : "")));
+    const asked = r.tool_calls - r.auto;
+    const bc = el("td"); const cell = el("div", "barcell"); const track = el("div", "track");
+    const bar = el("div", "bar"); bar.style.width = (100 * r.input / max) + "%";
+    bar.title = `${fmt(r.input)} input tokens over ${r.requests} requests`;   // hover tooltip
+    track.append(bar); cell.append(track, el("span", "num", fmt(r.input))); bc.append(cell);
+    const out = el("td");
+    out.append(el("span", r.replied ? "icon-ok" : "icon-bad", r.replied ? "✓ " : "✗ "),
+               document.createTextNode(r.replied ? "replied" : "no reply"));
+    tr.append(q, el("td", null, r.skills.length ? r.skills.join(", ") : "off"),
+              el("td", "num", `${r.tool_calls} (${r.auto} auto · ${asked} asked)`),
+              el("td", "num", `${r.blocked} / ${r.denied}`), bc,
+              el("td", "num", fmt(r.output)), el("td", "num", money(r.cost)), out);
+    body.append(tr);
+  }
+}
+
+async function pollSessions() {
+  try {
+    const r = await fetch("sessions.jsonl", { cache: "no-store" });
+    if (!r.ok) return;
+    const text = await r.text();
+    if (text === lastSessions) return;
+    lastSessions = text;
+    renderCompare(text.split("\n").filter(Boolean).map(l => JSON.parse(l)));
+  } catch { /* no history yet */ }
+}
+
 async function poll() {
+  pollSessions();
   try {
     const r = await fetch("agent_log.jsonl", { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
     const text = await r.text();
     $("live").classList.remove("off");
     if (text !== lastText) {
-      const atBottom = innerHeight + scrollY >= document.body.scrollHeight - 40;
+      // follow new events only if already at the bottom, and not on first load (keep the compare panel in view)
+      const atBottom = lastText !== "" && innerHeight + scrollY >= document.body.scrollHeight - 40;
       lastText = text;
       render(text.split("\n").filter(Boolean).map(l => JSON.parse(l)));
       if (atBottom) scrollTo(0, document.body.scrollHeight);

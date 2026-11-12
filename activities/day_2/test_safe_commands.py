@@ -59,3 +59,9 @@ for clean in ["print('hello')", "the token count was high", "keys = sorted(d)", 
 
 assert agent.redact("db: hunter2")[1] == 0  # documented gap: no telltale key name
 print(f"all {len(REDACT) + 5} redaction checks passed")
+
+# --- run_command path check: shell expansion can't smuggle a path past it ---
+for c in ['cd "$MED_CALC_DIR" && ls', "ls $HOME", "cat $(echo /etc/hosts)", "ls `pwd`/..", 'echo "exit:$?"']:
+    assert agent.run_command(c).startswith("Error: refusing"), c
+assert agent.run_command("echo ok").startswith("exit code: 0")
+print("all 6 expansion-bypass checks passed")
