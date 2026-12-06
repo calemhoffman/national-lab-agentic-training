@@ -1,8 +1,10 @@
 [project]
 name = "national-lab-agentic-training"
 version = "0.1.0"
-requires-python = ">=3.13"
+requires-python = ">=3.13,<3.15"
 dependencies = [
+    "academy-py==1.0",
+    "claude-agent-sdk",
     "globus-compute-sdk>=4.19.0",
     "langchain[mcp]>=1.4.8",
     "langchain-openai>=1.7.3",
