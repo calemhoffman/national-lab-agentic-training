@@ -17,18 +17,28 @@ from starlette.routing import Route
 import uvicorn
 
 from my_agent import _configure_alcf_env
-from my_agent import DEFAULT_MODEL
+from my_agent import DEFAULT_MODEL as CLAUDE_DEFAULT_MODEL
 from my_agent import NucAstroAgent
 from my_agent import NucAstroManifest
+from my_agent_langchain import _configure_alcf_openai_env
+from my_agent_langchain import DEFAULT_MODEL as LANGCHAIN_DEFAULT_MODEL
+from my_agent_langchain import NucAstroLangChainAgent
 
 UI_PATH = Path(__file__).with_name('web_ui.html')
+
+BACKENDS = {
+    'claude': (NucAstroAgent, _configure_alcf_env, CLAUDE_DEFAULT_MODEL),
+    'langchain': (NucAstroLangChainAgent, _configure_alcf_openai_env, LANGCHAIN_DEFAULT_MODEL),
+}
 
 
 @asynccontextmanager
 async def lifespan(app: Starlette):
-    """Start Academy Manager and launch NucAstroAgent for the server lifetime."""
-    _configure_alcf_env()
-    model = getattr(app.state, 'model', DEFAULT_MODEL)
+    """Start Academy Manager and launch the selected agent for the server lifetime."""
+    backend = getattr(app.state, 'backend', 'claude')
+    agent_cls, configure_env, default_model = BACKENDS[backend]
+    configure_env()
+    model = getattr(app.state, 'model', None) or default_model
     app.state.manifest = NucAstroManifest()
     app.state.ask_lock = asyncio.Lock()
 
@@ -36,7 +46,7 @@ async def lifespan(app: Starlette):
         factory=LocalExchangeFactory(),
         log_config=recommended_logging(),
     ) as manager:
-        hdl = await manager.launch(NucAstroAgent, kwargs={'model': model})
+        hdl = await manager.launch(agent_cls, kwargs={'model': model})
         await hdl.ready()
         # Bind the exchange client explicitly so request tasks outside lifespan can use the handle.
         app.state.agent = Handle(hdl.agent_id, exchange=hdl.exchange)
@@ -86,7 +96,7 @@ async def post_ask(request: Request) -> JSONResponse:
         return JSONResponse({'error': str(exc)}, status_code=500)
 
 
-def create_app(model: str = DEFAULT_MODEL) -> Starlette:
+def create_app(model: str | None = None, backend: str = 'claude') -> Starlette:
     app = Starlette(
         routes=[
             Route('/', index, methods=['GET']),
@@ -96,6 +106,7 @@ def create_app(model: str = DEFAULT_MODEL) -> Starlette:
         ],
         lifespan=lifespan,
     )
+    app.state.backend = backend
     app.state.model = model
     return app
 
@@ -104,7 +115,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8000)
-    parser.add_argument('--model', default=DEFAULT_MODEL)
+    parser.add_argument('--backend', choices=sorted(BACKENDS), default='claude')
+    parser.add_argument('--model', default=None)
     args = parser.parse_args()
 
-    uvicorn.run(create_app(args.model), host=args.host, port=args.port, loop='asyncio')
+    uvicorn.run(create_app(args.model, args.backend), host=args.host, port=args.port, loop='asyncio')
