@@ -16,29 +16,23 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 import uvicorn
 
-from my_agent import _configure_alcf_env
-from my_agent import DEFAULT_MODEL as CLAUDE_DEFAULT_MODEL
+from alcf_inference import configure_alcf_env
+from alcf_inference import TOP_MODEL
 from my_agent import NucAstroAgent
 from my_agent import NucAstroManifest
-from my_agent_langchain import _configure_alcf_openai_env
-from my_agent_langchain import DEFAULT_MODEL as LANGCHAIN_DEFAULT_MODEL
 from my_agent_langchain import NucAstroLangChainAgent
 
 UI_PATH = Path(__file__).with_name('web_ui.html')
 
-BACKENDS = {
-    'claude': (NucAstroAgent, _configure_alcf_env, CLAUDE_DEFAULT_MODEL),
-    'langchain': (NucAstroLangChainAgent, _configure_alcf_openai_env, LANGCHAIN_DEFAULT_MODEL),
-}
+BACKENDS = {'claude': NucAstroAgent, 'langchain': NucAstroLangChainAgent}
 
 
 @asynccontextmanager
 async def lifespan(app: Starlette):
     """Start Academy Manager and launch the selected agent for the server lifetime."""
-    backend = getattr(app.state, 'backend', 'claude')
-    agent_cls, configure_env, default_model = BACKENDS[backend]
-    configure_env()
-    model = getattr(app.state, 'model', None) or default_model
+    agent_cls = BACKENDS[getattr(app.state, 'backend', 'claude')]
+    configure_alcf_env()
+    model = getattr(app.state, 'model', None) or TOP_MODEL
     app.state.manifest = NucAstroManifest()
     app.state.ask_lock = asyncio.Lock()
 
@@ -68,8 +62,8 @@ async def get_runs(request: Request) -> JSONResponse:
     campaign = request.query_params.get('campaign', '')
     rate_filter = request.query_params.get('rate_filter') or None
     status = request.query_params.get('status') or None
-    limit = min(int(request.query_params.get('limit', '15')), 50)
     try:
+        limit = min(int(request.query_params.get('limit', '15')), 50)
         runs = await asyncio.to_thread(
             request.app.state.manifest.query_runs,
             campaign=campaign,

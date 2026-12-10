@@ -1,5 +1,6 @@
 import asyncio
 import argparse
+import os
 import warnings
 
 
@@ -36,7 +37,7 @@ async def main(model: str, url: str) -> None:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('-m', '--model', default='beam-1.0-bf16')
+    parser.add_argument('-m', '--model', default=os.environ.get('ALCF_MODEL', 'nemotron-3-ultra'))
     parser.add_argument('-u', '--url', default='http://localhost:8765/mcp')
     ops = parser.parse_args()
 

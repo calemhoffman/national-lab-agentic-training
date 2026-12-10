@@ -1,4 +1,5 @@
 import argparse
+import os
 import asyncio
 
 from openai import AsyncOpenAI
@@ -68,7 +69,7 @@ STRATEGIES = {
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('-m', '--model', default='beam-1.0-bf16')
+    parser.add_argument('-m', '--model', default=os.environ.get('ALCF_MODEL', 'nemotron-3-ultra'))
     parser.add_argument('-p', '--paper', default='agency_as_paradigm.tex')
     parser.add_argument('-n', '--reps', type=int, default=4)
     parser.add_argument(

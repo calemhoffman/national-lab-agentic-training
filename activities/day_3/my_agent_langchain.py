@@ -3,10 +3,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import logging
-import os
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -15,42 +11,15 @@ from academy.agent import Agent
 from academy.exchange import LocalExchangeFactory
 from academy.logging.recommended import recommended_logging
 from academy.manager import Manager
+from langchain.agents import create_agent
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import MemorySaver
-from langgraph.prebuilt import create_react_agent
 
+from alcf_inference import configure_alcf_env
+from alcf_inference import TOP_MODEL as DEFAULT_MODEL
 from my_agent import MANIFEST_DIR
 from my_agent import NucAstroManifest
-
-logger = logging.getLogger(__name__)
-
-DEFAULT_MODEL = 'beam-1.0-fp8'
-ALCF_OPENAI_BASE_URL = 'https://inference-api.alcf.anl.gov/resource_server/tara/api/v1'
-
-
-def _configure_alcf_openai_env() -> None:
-    """Populate ALCF OpenAI-compatible env vars if not already set."""
-    if os.environ.get('OPENAI_API_KEY'):
-        return
-    os.environ.setdefault('OPENAI_BASE_URL', ALCF_OPENAI_BASE_URL)
-    if shutil.which('uvx'):
-        try:
-            token = subprocess.check_output(
-                ['uvx', 'alcf-tokens', 'get-token', 'inference'],
-                text=True,
-                stderr=subprocess.DEVNULL,
-            ).strip()
-            if token:
-                os.environ['OPENAI_API_KEY'] = token
-                return
-        except Exception:
-            pass
-
-    logger.warning(
-        'No OPENAI_API_KEY found and automatic ALCF token lookup failed. '
-        'Run `source alcf_env.sh` or export OPENAI_API_KEY before running.'
-    )
 
 
 class NucAstroLangChainAgent(Agent):
@@ -99,10 +68,10 @@ class NucAstroLangChainAgent(Agent):
                 return f'Error: {exc}'
 
         llm = ChatOpenAI(model=self.model, timeout=60, max_retries=1)
-        self.graph = create_react_agent(
+        self.graph = create_agent(
             llm,
             [list_campaigns, query_runs],
-            prompt=(
+            system_prompt=(
                 'You are a nuclear astrophysics research assistant helping the user '
                 'explore X-ray burst (XRB) simulation manifests generated on Improv. '
                 'Use `list_campaigns` to see available datasets and `query_runs` to '
@@ -128,7 +97,7 @@ class NucAstroLangChainAgent(Agent):
 
 
 async def main(model: str = DEFAULT_MODEL) -> int:
-    _configure_alcf_openai_env()
+    configure_alcf_env()
     async with await Manager.from_exchange_factory(
         factory=LocalExchangeFactory(),
         log_config=recommended_logging(),

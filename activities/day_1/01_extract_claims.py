@@ -1,4 +1,5 @@
 import argparse
+import os
 
 from openai import OpenAI
 
@@ -20,7 +21,7 @@ def main(model: str, abstract: str):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('-m', '--model', default='beam-1.0-bf16')
+    parser.add_argument('-m', '--model', default=os.environ.get('ALCF_MODEL', 'nemotron-3-ultra'))
     parser.add_argument('-a', '--abstract', default='sample_abstract.txt')
     ops = parser.parse_args()
 

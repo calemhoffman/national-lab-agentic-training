@@ -1,4 +1,5 @@
 import argparse
+import os
 import atexit
 import inspect
 import json
@@ -21,7 +22,7 @@ SYSTEM_COLOR = "\u001b[90m"
 RESET_COLOR = "\u001b[0m"
 
 # Together.ai serverless price (USD per 1M tokens) for gpt-oss-120B, checked 2026-11-12.
-# beam-1.0 is not sold there, so this is a stand-in; swap in any model's prices.
+# The ALCF models are not sold there, so this is a stand-in; swap in any model's prices.
 PRICE_PER_M = {"model": "gpt-oss-120B (Together.ai)", "input": 0.15, "output": 0.60}
 
 def cost_usd(input_tokens: int, output_tokens: int) -> float:
@@ -409,7 +410,7 @@ def coding_agent_loop(model: str, max_iter: int = 20, skills: bool = False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('-m', '--model', default='beam-1.0-bf16')
+    parser.add_argument('-m', '--model', default=os.environ.get('ALCF_MODEL', 'nemotron-3-ultra'))
     parser.add_argument('--skills', action='store_true', help='advertise .agents/skills/* in the system prompt')
     ops = parser.parse_args()
     coding_agent_loop(ops.model, skills=ops.skills)

@@ -121,7 +121,7 @@ def main(model: str):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('-m', '--model', default='beam-1.0-bf16')
+    parser.add_argument('-m', '--model', default=os.environ.get('ALCF_MODEL', 'nemotron-3-ultra'))
     ops = parser.parse_args()
 
     main(ops.model)

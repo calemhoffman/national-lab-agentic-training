@@ -11,13 +11,14 @@ hand-written Responses API loop from 01_coding_agent.py.
 The vector database is Chroma, running in memory. Chroma only stores and
 searches the vectors; the embeddings themselves come from an embedding model
 (google/embeddinggemma-300m) served by the ALCF inference service on Sophia.
-Chat and judge models still use OPENAI_BASE_URL (e.g. Minerva).
+Chat and judge models still use OPENAI_BASE_URL (e.g. Tara).
 
 Example:
     uv run python 04_long_context_with_rag.py \
         --papers sample_papers --questions questions.json --num-papers 10
 """
 import argparse
+import os
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -183,8 +184,8 @@ def main():
     parser.add_argument('--papers', type=Path, required=True, help='Folder of .pdf/.txt papers')
     parser.add_argument('--questions', type=Path, required=True,
                         help='JSON list of {question, answer, category, source_paper}')
-    parser.add_argument('-m', '--model', default='beam-1.0-bf16', help='Model under test')
-    parser.add_argument('-j', '--judge-model', default='beam-1.0-bf16', help='Model used to grade answers')
+    parser.add_argument('-m', '--model', default=os.environ.get('ALCF_MODEL', 'nemotron-3-ultra'), help='Model under test')
+    parser.add_argument('-j', '--judge-model', default=os.environ.get('ALCF_MODEL', 'nemotron-3-ultra'), help='Model used to grade answers')
     parser.add_argument('-e', '--embedding-model', default='google/embeddinggemma-300m', help='Embedding model')
     parser.add_argument('--embedding-base-url', default=SOPHIA_BASE_URL,
                         help='OpenAI-compatible endpoint serving the embedding model (default: Sophia)')

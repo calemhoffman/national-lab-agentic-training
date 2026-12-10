@@ -9,15 +9,15 @@ To authenticate and set your api token, run these commands:
 
 ```
 $ uvx alcf-tokens login inference
-$ export OPENAI_BASE_URL=https://inference-api.alcf.anl.gov/resource_server/minerva/api/v1
+$ export OPENAI_BASE_URL=https://inference-api.alcf.anl.gov/resource_server/tara/api/v1
 $ export OPENAI_API_KEY=$(uvx alcf-tokens get-token inference)
 ```
 
 Tokens are valid for 48 hours, so re-run the last command if you start getting authentication errors.
 
-All of the scripts default to the `beam-1.0-bf16` model on Minerva. Use `-m/--model` to try a different model.
+All of the scripts default to `$ALCF_MODEL` (set by `source alcf_env.sh`), falling back to `nemotron-3-ultra` on Tara. Use `-m/--model` to try a different model.
 The models available on each cluster are listed [here](https://docs.alcf.anl.gov/services/inference-endpoints/models/).
-If you switch to a model on a different cluster (e.g. Sophia, Metis, or Tara), you also need to change `OPENAI_BASE_URL` to that cluster's endpoint.
+If you switch to a model on a different cluster (e.g. Sophia, Metis, or Minerva), you also need to change `OPENAI_BASE_URL` to that cluster's endpoint.
 
 All of the commands below should be run from this directory (`activities/day_1`).
 
@@ -29,7 +29,7 @@ Some starter code is provided in `01_extract_claims.py`. Use the OpenAI client t
 You can run the code with `uv`:
 
 ```
-uv run python 01_extract_claims.py --abstract sample_abstract.txt --model beam-1.0-bf16
+uv run python 01_extract_claims.py --abstract sample_abstract.txt --model nemotron-3-ultra
 ```
 
 Try putting in an abstract or paper that you understand so you can validate the results. 

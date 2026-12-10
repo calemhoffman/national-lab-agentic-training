@@ -5,9 +5,6 @@ import asyncio
 import gzip
 import json
 import logging
-import os
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -22,40 +19,12 @@ from claude_agent_sdk import create_sdk_mcp_server
 from claude_agent_sdk import ResultMessage
 from claude_agent_sdk import tool
 
+from alcf_inference import configure_alcf_env
+from alcf_inference import TOP_MODEL as DEFAULT_MODEL
+
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = 'muse-spark-bf16'
-ALCF_ANTHROPIC_BASE_URL = 'https://inference-api.alcf.anl.gov/resource_server/tara/api'
 MANIFEST_DIR = Path('/Users/L00057898/Documents/GitHub/science-results/manifest/xrb')
-
-
-def _configure_alcf_env() -> None:
-    """Populate ALCF Anthropic env vars if not already set."""
-    if os.environ.get('ANTHROPIC_API_KEY'):
-        return
-    os.environ.setdefault('ANTHROPIC_BASE_URL', ALCF_ANTHROPIC_BASE_URL)
-    if os.environ.get('ANTHROPIC_AUTH_TOKEN'):
-        return
-
-    commands = []
-    if shutil.which('alcf-ai'):
-        commands.append(['alcf-ai', 'auth', 'get-access-token'])
-    if shutil.which('uvx'):
-        commands.append(['uvx', 'alcf-tokens', 'get-token', 'inference'])
-
-    for cmd in commands:
-        try:
-            token = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
-            if token:
-                os.environ['ANTHROPIC_AUTH_TOKEN'] = token
-                return
-        except Exception:
-            continue
-
-    logger.warning(
-        'No ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY found and automatic ALCF token '
-        'lookup failed. Export ANTHROPIC_AUTH_TOKEN (or ANTHROPIC_API_KEY) before running.'
-    )
 
 
 class NucAstroManifest:
@@ -219,7 +188,7 @@ class NucAstroAgent(Agent):
 
 
 async def main(model: str = DEFAULT_MODEL) -> int:
-    _configure_alcf_env()
+    configure_alcf_env()
     async with await Manager.from_exchange_factory(
         factory=LocalExchangeFactory(),
         log_config=recommended_logging(),
