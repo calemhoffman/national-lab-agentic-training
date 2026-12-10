@@ -18,8 +18,17 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from alcf_inference import configure_alcf_env
 from alcf_inference import TOP_MODEL as DEFAULT_MODEL
+import xrb_data
 from my_agent import MANIFEST_DIR
 from my_agent import NucAstroManifest
+
+
+def _run(fn, *args) -> str:
+    """Call an xrb_data query; return JSON, or the error text so the LLM can retry."""
+    try:
+        return json.dumps(fn(*args), indent=1)
+    except ValueError as exc:
+        return f'Error: {exc}'
 
 
 class NucAstroLangChainAgent(Agent):
@@ -66,16 +75,61 @@ class NucAstroLangChainAgent(Agent):
             except Exception as exc:
                 return f'Error: {exc}'
 
+        @tool
+        def campaign_overview(campaign: str) -> str:
+            """Whole-campaign summary: run count, status counts, design (rate changes per run,
+            scale factors, distinct rates), baseline feature values, and valid feature names."""
+            return _run(lambda c: xrb_data.load(c).overview(), campaign)
+
+        @tool
+        def rate_sensitivity(campaign: str, feature: str, scale: float | None = None, top_k: int = 10) -> str:
+            """Rank ALL rates in a campaign by median relative change of `feature` from baseline.
+
+            Args:
+                campaign: Exact campaign name.
+                feature: Feature name, e.g. "peak_flux_1e9_erg_cm2_s" or "recurrence_time_h".
+                scale: Only runs where the rate was multiplied by this factor (e.g. 100); omit for all.
+                top_k: How many top rates to return (max 50).
+            """
+            return _run(lambda: xrb_data.load(campaign).rate_sensitivity(feature, scale, top_k))
+
+        @tool
+        def rate_effect(campaign: str, rate: str, feature: str) -> str:
+            """One rate, per scale factor: how many runs contain it (n_runs), how many of those
+            failed (n_failed), and the relative change of `feature` (median/min/max).
+            Use it for "how often does rate X at scale S run / fail" and for dose-response.
+
+            Args:
+                campaign: Exact campaign name.
+                rate: Rate name without scale, e.g. "59Cu(p,g)60Zn"; a unique substring also works.
+                feature: Feature name.
+            """
+            return _run(lambda: xrb_data.load(campaign).rate_effect(rate, feature))
+
+        @tool
+        def failures(campaign: str) -> str:
+            """Every failed (non-ok) run in a campaign with its error and rate changes,
+            plus the rate changes shared by all failures."""
+            return _run(lambda: xrb_data.load(campaign).failures())
+
+        # Load every campaign now (~17 s) so the first question is not slow.
+        for name in xrb_data.campaign_names():
+            await asyncio.to_thread(xrb_data.load, name)
+
         llm = ChatOpenAI(model=self.model, timeout=60, max_retries=1)
         self.graph = create_agent(
             llm,
-            [list_campaigns, query_runs],
+            [list_campaigns, campaign_overview, rate_sensitivity, rate_effect, failures, query_runs],
             system_prompt=(
                 'You are a nuclear astrophysics research assistant helping the user '
                 'explore X-ray burst (XRB) simulation manifests generated on Improv. '
-                'Use `list_campaigns` to see available datasets and `query_runs` to '
-                'inspect run statuses, rate changes, and burst features. '
-                'Be concise and cite exact run_ids and values from tool outputs.'
+                'For any question about counts, rankings, or effects, use the aggregate tools '
+                '(`campaign_overview`, `rate_sensitivity`, `rate_effect`, `failures`): they cover '
+                'every run. `query_runs` returns only a sample, use it to show example runs. '
+                'For cross-campaign questions, call the tools once per campaign and compare. '
+                'In corr2/corr3 campaigns several rates change per run, so effects are marginal: '
+                'say so. Never compute statistics yourself; quote exact values and run_ids '
+                'from tool outputs and name the campaign each number comes from.'
             ),
             checkpointer=MemorySaver(),
         )

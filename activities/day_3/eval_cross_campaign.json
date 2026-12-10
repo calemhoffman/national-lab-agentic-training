@@ -1,0 +1,38 @@
+[
+  {
+    "id": "failure_driver",
+    "question": "Which rate change is shared by every integration failure in corr3subscan_noflow? Does that same rate change at the same scale ever fail in the other three campaigns? Give run and failure counts per campaign.",
+    "answer": "59Cu(p,a)56Ni x100. It fails only in noflow (6 of 13,120 runs); 0 failures in corr3 flows (3,135 runs), corr2 (252) and fullscan (1). The failure needs rate combinations with flows off.",
+    "must_contain": [["59Cu(p,a)56Ni"], ["13120"], ["3135"], ["252"]]
+  },
+  {
+    "id": "top_peak_flux_single",
+    "question": "In the fullscan campaign, which single rate at x100 has the largest effect on peak flux, and what is its effect in the corr2 campaign at the same scale?",
+    "answer": "Triple-alpha (3a): +56.3% in fullscan and +56.3% median in corr2.",
+    "must_contain": [["3a", "triple"], ["56"]]
+  },
+  {
+    "id": "flows_vs_noflow_peak_flux",
+    "question": "At x100, which rate has the largest median effect on peak flux in corr3subscan_noflow, and is it the same rate in corr3subscan_flows? Give both values.",
+    "answer": "38Ca(a,p)41Sc in both: +5.44% (noflow) and +5.10% (flows).",
+    "must_contain": [["38Ca(a,p)41Sc"], ["5.4"], ["5.1"]]
+  },
+  {
+    "id": "totals",
+    "question": "How many simulation runs are there across all campaigns combined, and how many of them failed?",
+    "answer": "964,470 runs; 8 failures (6 in corr3 noflow, 2 in fullscan).",
+    "must_contain": [["964470"], ["8"]]
+  },
+  {
+    "id": "recurrence_time",
+    "question": "Which rate changes recurrence time the most in any campaign?",
+    "answer": "None: recurrence time is constant (3.08 h) in every campaign, it is a model input here.",
+    "must_contain": [["constant", "does not change", "doesn't change", "no rate", "none", "unchanged", "identical"]]
+  },
+  {
+    "id": "fullscan_failures",
+    "question": "What rate changes caused the failures in the fullscan campaign, and do they have anything in common with the noflow failures?",
+    "answer": "29S(p,g)30Cl x80 and 64Ge(p,g)65As x90; nothing shared with the noflow failures (which all contain 59Cu(p,a)56Ni x100), but all fail with the same LSODA error.",
+    "must_contain": [["29S(p,g)30Cl"], ["64Ge(p,g)65As"], ["LSODA"]]
+  }
+]
