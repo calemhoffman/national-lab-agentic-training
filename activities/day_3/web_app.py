@@ -81,10 +81,12 @@ async def post_ask(request: Request) -> JSONResponse:
     question = str(body.get('question', '')).strip()
     if not question:
         return JSONResponse({'error': 'question is required'}, status_code=400)
+    # One conversation per browser tab; the cap keeps a client-sent id bounded.
+    thread_id = str(body.get('thread_id') or 'default')[:64]
 
     try:
         async with request.app.state.ask_lock:
-            answer = await request.app.state.agent.ask(question)
+            answer = await request.app.state.agent.ask(question, thread_id)
         return JSONResponse({'answer': answer})
     except Exception as exc:
         return JSONResponse({'error': str(exc)}, status_code=500)

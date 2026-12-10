@@ -33,7 +33,6 @@ class NucAstroLangChainAgent(Agent):
         self.model = model
         self.manifest = NucAstroManifest(manifest_dir)
         self.graph: Any = None
-        self.thread_id = 'default'
 
     async def agent_on_startup(self) -> None:
         @tool
@@ -87,11 +86,11 @@ class NucAstroLangChainAgent(Agent):
         return True
 
     @action
-    async def ask(self, question: str) -> str:
-        """Answer a question about the Improv XRB simulation manifests."""
+    async def ask(self, question: str, thread_id: str = 'default') -> str:
+        """Answer a question; each thread_id keeps its own conversation memory."""
         result = await self.graph.ainvoke(
             {'messages': [{'role': 'user', 'content': question}]},
-            config={'configurable': {'thread_id': self.thread_id}},
+            config={'configurable': {'thread_id': thread_id}},
         )
         return str(result['messages'][-1].content)
 

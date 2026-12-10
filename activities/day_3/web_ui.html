@@ -224,6 +224,8 @@
     const sendBtnEl = document.getElementById('sendBtn');
 
     let activeCampaign = '';
+    // New id per page load: each tab (and each reload) gets its own agent memory.
+    const THREAD_ID = crypto.randomUUID();
 
     function appendMessage(role, text, extraClass = '') {
       const div = document.createElement('div');
@@ -341,7 +343,7 @@
         const res = await fetch('/api/ask', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question: q }),
+          body: JSON.stringify({ question: q, thread_id: THREAD_ID }),
         });
         const data = await res.json();
         pending.classList.remove('pending');

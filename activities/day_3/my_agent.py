@@ -177,8 +177,10 @@ class NucAstroAgent(Agent):
         return True
 
     @action
-    async def ask(self, question: str) -> str:
+    async def ask(self, question: str, thread_id: str = 'default') -> str:
         """Answer a question about the Improv XRB simulation manifests."""
+        # shortcut: thread_id is ignored; one connected ClaudeSDKClient holds one conversation
+        # (session_id does not isolate history). Upgrade: one client per thread_id.
         result = ''
         await self.client.query(question)
         async for message in self.client.receive_response():
