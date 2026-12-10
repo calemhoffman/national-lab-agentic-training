@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>XRB agent progress</title>
+<!-- Source for "3-5 XRB agent progress.pdf". Rebuild:
+     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --no-pdf-header-footer \
+       --print-to-pdf="3-5 XRB agent progress.pdf" "3-5 XRB agent progress.html" -->
+<style>
+  @page { size: 13.333in 7.5in; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #222; }
+  .slide { width: 13.333in; height: 7.5in; padding: 0.45in 0.7in 0.4in; position: relative;
+           page-break-after: always; overflow: hidden; display: flex; flex-direction: column; }
+  .slide:last-child { page-break-after: auto; }
+  h1 { color: #800000; font-weight: 400; font-size: 40pt; margin: 0 0 0.12in;
+       padding-bottom: 0.12in; border-bottom: 2px solid #ccc; }
+  h2 { font-size: 17pt; margin: 0 0 0.08in; color: #333; }
+  p, li { font-size: 15pt; line-height: 1.35; }
+  ul { margin: 0.04in 0 0; padding-left: 0.28in; }
+  li { margin: 0.05in 0; }
+  .num { position: absolute; bottom: 0.18in; left: 0; right: 0; text-align: center; font-size: 11pt; color: #888; }
+  .cols { display: grid; gap: 0.4in; flex: 1; }
+  .c2 { grid-template-columns: 1fr 1fr; }
+  .c3 { grid-template-columns: 1fr 1fr 1fr; }
+  table { border-collapse: collapse; width: 100%; font-size: 13pt; }
+  th { text-align: left; color: #800000; font-weight: 600; border-bottom: 2px solid #800000; padding: 4px 8px; }
+  td { padding: 4px 8px; border-bottom: 1px solid #ddd; }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  code { font-family: Menlo, monospace; font-size: 0.86em; background: #f3f3f3; padding: 0 3px; border-radius: 3px; }
+  .muted { color: #777; }
+  .key { background: #f7eeee; border-left: 5px solid #800000; padding: 0.12in 0.2in; font-size: 15pt; margin-top: auto; }
+  .tag { display: inline-block; font-size: 11pt; padding: 1px 8px; border-radius: 10px; background: #eee; color: #444; }
+  .ok { color: #1a7f37; font-weight: 600; } .bad { color: #b42318; font-weight: 600; }
+  /* title slide */
+  .title { justify-content: center; padding-left: 1in; }
+  .title .big { color: #800000; font-size: 48pt; line-height: 1.1; margin: 0; }
+  .title .sub { font-size: 20pt; color: #555; margin-top: 0.25in; }
+  .title .meta { font-size: 14pt; color: #888; margin-top: 0.6in; }
+  .band { position: absolute; right: 0; top: 0; bottom: 0; width: 3.6in; background: #f2f2f2; }
+  /* architecture */
+  .arch { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.18in; align-items: center; margin-top: 0.15in; }
+  .box { border: 2px solid #800000; border-radius: 8px; padding: 0.1in; text-align: center; font-size: 13pt; background: #fff; }
+  .box b { display: block; color: #800000; font-size: 14pt; margin-bottom: 3px; }
+  .box.ext { border-style: dashed; border-color: #888; }
+  .box.ext b { color: #555; }
+  .arrow { text-align: center; color: #800000; font-size: 22pt; }
+  .bar { height: 16px; background: #800000; display: inline-block; vertical-align: middle; border-radius: 2px; }
+  .bar.g { background: #b9b9b9; }
+  pre.tree { font-family: Menlo, monospace; font-size: 12.5pt; background: #f7f7f7; padding: 0.15in 0.2in;
+             border-radius: 6px; line-height: 1.45; margin: 0; }
+  .step { border-left: 5px solid #ccc; padding: 0.06in 0.18in; margin-bottom: 0.14in; }
+  .step.done { border-color: #1a7f37; } .step.next { border-color: #800000; }
+  .step h2 { margin-bottom: 0.02in; }
+  .step p { margin: 0; font-size: 14pt; }
+</style>
+</head>
+<body>
+
+<!-- 1. Title -->
+<section class="slide title">
+  <div class="band"></div>
+  <p class="big">From one agent to<br>cross-campaign analysis</p>
+  <p class="sub">LangChain + Academy agent over ~965k Improv XRB simulation runs,<br>served by the ALCF inference API</p>
+  <p class="meta">Day 3 progress · December 10, 2026</p>
+</section>
+
+<!-- 2. Starting point and fixes -->
+<section class="slide">
+  <h1>Starting point: get the single agent solid</h1>
+  <div class="cols c2">
+    <div>
+      <h2>Review findings → fixes</h2>
+      <ul>
+        <li>The agent code worked; failures were <b>environment</b>: 48 h tokens, and the ALCF URL was skipped when <code>OPENAI_API_KEY</code> was already set</li>
+        <li>Two copy-pasted config functions → one shared <code>alcf_inference.py</code> + <code>alcf_env.sh</code> for all of Days 1–3</li>
+        <li>Day 1/2 defaulted to a <b>retired model</b> (<code>beam-1.0-bf16</code>): 12 defaults now read <code>$ALCF_MODEL</code></li>
+        <li>All browser tabs shared one memory → <b>per-tab conversations</b></li>
+      </ul>
+    </div>
+    <div>
+      <h2>Choosing the model: agentic tool-use test</h2>
+      <table>
+        <tr><th>Model (cluster)</th><th class="r">Score</th><th class="r">Time</th></tr>
+        <tr><td>gpt-oss-120b (tara)</td><td class="r">3/3</td><td class="r">24 s</td></tr>
+        <tr><td>beam-1.0-fp8 (tara)</td><td class="r">3/3</td><td class="r">26 s</td></tr>
+        <tr><td>Mistral-Large-3-675B (metis)</td><td class="r">3/3</td><td class="r">29 s</td></tr>
+        <tr><td>mistral-large-4 (tara)</td><td class="r">3/3</td><td class="r">45 s</td></tr>
+        <tr style="background:#f7eeee"><td><b>nemotron-3-ultra (tara)</b></td><td class="r">3/3</td><td class="r">54 s</td></tr>
+        <tr><td>muse-spark-bf16 (tara)</td><td class="r">3/3</td><td class="r">81 s</td></tr>
+      </table>
+      <p class="muted" style="font-size:12.5pt">Test too easy to separate models → chose by tier and API coverage: tara serves both OpenAI (<code>/v1/chat</code>) and Anthropic (<code>/v1/messages</code>) styles.</p>
+    </div>
+  </div>
+  <div class="num">2</div>
+</section>
+
+<!-- 3. The data -->
+<section class="slide">
+  <h1>The data: four campaigns, ~965k runs</h1>
+  <table>
+    <tr><th>Campaign</th><th class="r">Runs</th><th>Design</th><th>Scale factors</th><th class="r">Failed</th></tr>
+    <tr><td><code>fullscan_improv</code></td><td class="r">61,694</td><td>1 rate / run (1,712 rates)</td><td>36 values, 0.01–100</td><td class="r">2</td></tr>
+    <tr><td><code>corr2subscan_improv</code></td><td class="r">32,541</td><td>rate pairs</td><td>0.01, 0.1, 0.5, 2, 10, 100</td><td class="r">0</td></tr>
+    <tr><td><code>corr3subscan_flows</code></td><td class="r">134,779</td><td>rate triples, flows on</td><td>0.01, 0.1, 10, 100</td><td class="r">0</td></tr>
+    <tr><td><code>corr3subscan_noflow</code></td><td class="r">735,456</td><td>rate triples, flows off</td><td>0.01, 0.1, 10, 100</td><td class="r">6</td></tr>
+  </table>
+  <div class="cols c2" style="margin-top:0.25in">
+    <ul>
+      <li>Every campaign contains <b>baseline runs</b> (no rate change), and the baseline is <b>identical across all four</b> (peak flux 74.11 × 10<sup>9</sup> erg cm<sup>-2</sup> s<sup>-1</sup>)</li>
+      <li>19 burst features per run; <code>recurrence_time_h</code> and <code>T_start_K</code> never change (model inputs)</li>
+    </ul>
+    <ul>
+      <li>The original tool returned <b>at most 25 rows</b>, so the agent only ever saw a sample</li>
+      <li>One full pass over the gzip JSON takes ~12 s: too slow to repeat on every tool call</li>
+    </ul>
+  </div>
+  <div class="key">An agent can only reason about the data it can see: whole-campaign tools had to come before more agents.</div>
+  <div class="num">3</div>
+</section>
+
+<!-- 4. Architecture -->
+<section class="slide">
+  <h1>Architecture today</h1>
+  <svg viewBox="0 0 1150 400" style="width:100%; margin-top:0.1in" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#800000"/></marker></defs>
+    <g font-size="17" text-anchor="middle">
+      <!-- request path -->
+      <g stroke="#800000" stroke-width="2.5" fill="#fff">
+        <rect x="5" y="20" width="160" height="96" rx="10"/><rect x="202" y="20" width="160" height="96" rx="10"/>
+        <rect x="399" y="20" width="160" height="96" rx="10"/><rect x="596" y="20" width="160" height="96" rx="10"/>
+        <rect x="793" y="20" width="160" height="96" rx="10"/><rect x="985" y="20" width="160" height="96" rx="10"/>
+      </g>
+      <g fill="#800000" font-weight="700"><text x="85" y="52">Browser</text><text x="282" y="52">Starlette</text><text x="479" y="52">Academy agent</text>
+        <text x="676" y="52">LangGraph</text><text x="873" y="52">6 tools</text><text x="1065" y="52">xrb_data.py</text></g>
+      <g fill="#333" font-size="15"><text x="85" y="76">web_ui.html</text><text x="282" y="76">web_app.py</text><text x="479" y="76">Manager + Handle</text>
+        <text x="676" y="76">create_agent</text><text x="873" y="76">overview · sensitivity</text><text x="1065" y="76">NumPy, in memory</text></g>
+      <g fill="#888" font-size="13.5"><text x="85" y="98">thread_id per tab</text><text x="282" y="98">/api/ask</text><text x="479" y="98">action ask()</text>
+        <text x="676" y="98">memory per thread</text><text x="873" y="98">effect · failures · …</text><text x="1065" y="98">17 s load · 0.9 GB</text></g>
+      <g stroke="#800000" stroke-width="2.5" marker-end="url(#a)">
+        <line x1="167" y1="68" x2="198" y2="68"/><line x1="364" y1="68" x2="395" y2="68"/><line x1="561" y1="68" x2="592" y2="68"/>
+        <line x1="758" y1="68" x2="789" y2="68"/><line x1="955" y1="68" x2="981" y2="68"/>
+      </g>
+      <!-- LLM calls -->
+      <line x1="676" y1="120" x2="676" y2="232" stroke="#800000" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+      <text x="690" y="182" text-anchor="start" fill="#555" font-size="14">LLM calls (OpenAI-style)</text>
+      <rect x="586" y="236" width="180" height="88" rx="10" fill="#fff" stroke="#888" stroke-width="2.5" stroke-dasharray="7 5"/>
+      <text x="676" y="268" fill="#555" font-weight="700">ALCF inference</text><text x="676" y="292" fill="#333" font-size="15">tara</text>
+      <text x="676" y="313" fill="#888" font-size="13.5">nemotron-3-ultra</text>
+      <!-- tracing -->
+      <path d="M 640 118 C 600 190, 520 210, 470 236" fill="none" stroke="#800000" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#a)"/>
+      <text x="520" y="178" fill="#555" font-size="14">spans</text>
+      <rect x="380" y="240" width="170" height="84" rx="10" fill="#fff" stroke="#800000" stroke-width="2.5"/>
+      <text x="465" y="270" fill="#800000" font-weight="700">OpenTelemetry</text><text x="465" y="293" fill="#333" font-size="15">OpenInference</text>
+      <text x="465" y="313" fill="#888" font-size="13.5">opt-in by env var</text>
+      <line x1="378" y1="282" x2="250" y2="282" stroke="#800000" stroke-width="2.5" marker-end="url(#a)"/>
+      <text x="314" y="272" fill="#555" font-size="14">OTLP</text>
+      <rect x="75" y="240" width="170" height="84" rx="10" fill="#fff" stroke="#888" stroke-width="2.5" stroke-dasharray="7 5"/>
+      <text x="160" y="270" fill="#555" font-weight="700">Phoenix</text><text x="160" y="293" fill="#333" font-size="15">localhost:6006</text>
+      <text x="160" y="313" fill="#888" font-size="13.5">runs locally</text>
+      <text x="1145" y="390" text-anchor="end" fill="#888" font-size="13">solid = this repo · dashed = external service</text>
+    </g>
+  </svg>
+  <p class="muted" style="margin-top:0.05in; font-size:13pt">Same agent runs three ways: CLI (<code>my_agent_langchain.py</code>), web app, and the evaluation harness (<code>eval_cross_campaign.py</code>).</p>
+  <div class="num">4</div>
+</section>
+
+<!-- 5. Step 1 tools + results -->
+<section class="slide">
+  <h1>Step 1: whole-campaign tools, measured</h1>
+  <div class="cols c2">
+    <div>
+      <h2>Python does the statistics, the LLM interprets</h2>
+      <ul>
+        <li><code>campaign_overview</code> – counts, design, baseline, constant features</li>
+        <li><code>rate_sensitivity</code> – rank all rates by median change from baseline</li>
+        <li><code>rate_effect</code> – one rate per scale factor: runs, failures, effect</li>
+        <li><code>failures</code> – every failed run + rate changes shared by all</li>
+      </ul>
+      <p style="font-size:13.5pt"><b>Self-check</b> (no LLM): row counts, failure counts, and one effect <b>recomputed from raw JSON</b> over 252 runs – identical.</p>
+    </div>
+    <div>
+      <h2>Eval: 6 cross-campaign questions, data-derived answers</h2>
+      <table>
+        <tr><th>Run</th><th class="r">Score</th><th>Tokens</th><th class="r">Time</th></tr>
+        <tr><td>1</td><td class="r">5/6</td><td><span class="bar" style="width:68px"></span> 68k</td><td class="r">123 s</td></tr>
+        <tr><td>2</td><td class="r">5/6</td><td><span class="bar" style="width:229px"></span> 229k</td><td class="r">370 s</td></tr>
+      </table>
+      <p style="font-size:13.5pt; margin-top:0.15in">Same miss both times: on the failures question the agent gets the conclusion right but <span class="bad">skips one campaign's counts</span> and merges the rest into one total. In run 2 it fell back to row sampling: 104k tokens for that one question.</p>
+    </div>
+  </div>
+  <div class="key">Cost varies 3× between identical runs – compare future steps against a range, not one number.</div>
+  <div class="num">5</div>
+</section>
+
+<!-- 6. Science findings -->
+<section class="slide">
+  <h1>What the agent (and the data) found</h1>
+  <div class="cols c3" style="flex:0; margin-bottom:0.2in">
+    <div>
+      <h2>Largest single effect</h2>
+      <p><b>Triple-alpha ×100</b> raises peak flux by <b>+56.3%</b> – same value in <code>fullscan</code> and as the median over 252 <code>corr2</code> runs.</p>
+    </div>
+    <div>
+      <h2>Flows on vs off</h2>
+      <p>Top peak-flux rate at ×100 in both corr3 campaigns is <b>38Ca(a,p)41Sc</b>: <b>+5.44%</b> (flows off) vs <b>+5.10%</b> (flows on).</p>
+    </div>
+    <div>
+      <h2>Constant features</h2>
+      <p><code>recurrence_time_h</code> never moves (3.08&nbsp;h) for any rate in any campaign: it is a model input, not a result.</p>
+    </div>
+  </div>
+  <h2 style="margin-top:0.1in">Integration failures need a combination <i>and</i> flows off</h2>
+  <table style="width:85%">
+    <tr><th>59Cu(p,a)56Ni ×100 in…</th><th class="r">Runs</th><th class="r">Failed</th></tr>
+    <tr><td><code>corr3subscan_noflow</code> (triples, flows off)</td><td class="r">13,120</td><td class="r bad">6</td></tr>
+    <tr><td><code>corr3subscan_flows</code> (triples, flows on)</td><td class="r">3,135</td><td class="r ok">0</td></tr>
+    <tr><td><code>corr2subscan_improv</code> (pairs)</td><td class="r">252</td><td class="r ok">0</td></tr>
+    <tr><td><code>fullscan_improv</code> (alone)</td><td class="r">1</td><td class="r ok">0</td></tr>
+  </table>
+  <p class="muted" style="font-size:12.5pt">All 8 failures: "post-runaway burst: Unexpected istate in LSODA." Effects in corr2/corr3 are marginal (partner rates also vary).</p>
+  <div class="num">6</div>
+</section>
+
+<!-- 7. Observability -->
+<section class="slide">
+  <h1>Observability: every step is a trace</h1>
+  <div class="cols c2">
+    <div>
+      <pre class="tree">LangGraph            session = browser tab
+├─ ChatOpenAI  nemotron-3-ultra  1,365 tok
+├─ tools → failures(campaign)
+├─ ChatOpenAI  nemotron-3-ultra  1,543 tok
+├─ tools → failures(campaign)
+│          failures(campaign)
+└─ ChatOpenAI  nemotron-3-ultra  3,730 tok
+                          total  6,638 tok ✓</pre>
+      <p class="muted" style="font-size:12.5pt">One eval question as received by Phoenix: 13 spans; per-call tokens sum to the eval's total.</p>
+    </div>
+    <div>
+      <ul>
+        <li><b>OpenTelemetry</b> + OpenInference LangChain instrumentor: every LLM call and tool call becomes a span, no tool code changed</li>
+        <li><b>Phoenix</b> runs locally (<code>uvx arize-phoenix serve</code>): prompts and data never leave the machine</li>
+        <li>LangGraph <code>thread_id</code> becomes the Phoenix <b>session</b> – each browser tab is one conversation</li>
+        <li><b>Opt-in</b>: on only when <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is set</li>
+      </ul>
+    </div>
+  </div>
+  <div class="key">Traces answer "why did that run cost 3× more?" – which calls, which tool outputs, how many tokens each.</div>
+  <div class="num">7</div>
+</section>
+
+<!-- 8. Next steps -->
+<section class="slide">
+  <h1>Next: coordinator, then blackboard</h1>
+  <div class="cols c2">
+    <div>
+      <div class="step done"><h2>✓ Step 1 – Aggregate tools</h2><p>Single agent, whole-campaign statistics, eval baseline 5/6</p></div>
+      <div class="step next"><h2>Step 2 – Coordinator + campaign workers</h2><p>One LangChain worker per campaign (pattern from <code>3_coordinator.py</code>); coordinator fans out with <code>asyncio.gather</code> over Handles. Target: fix the per-campaign counting miss.</p></div>
+      <div class="step"><h2>Step 3 – Findings blackboard</h2><p>Workers post claims with evidence; another campaign's worker must confirm before the coordinator reports it (pattern from <code>2_blackboard.py</code>, but keeping a list of findings).</p></div>
+      <div class="step"><h2>Step 4 – Web backend</h2><p>Coordinator behind the same <code>ask(question, thread_id)</code> – no UI change.</p></div>
+    </div>
+    <div>
+      <h2>Rule for every step</h2>
+      <p>Same 6-question eval; report <b>accuracy, tokens, time</b> next to Step 1. More agents must earn their cost.</p>
+      <h2 style="margin-top:0.25in">Where it lives</h2>
+      <p style="font-size:13.5pt">Branch <code>alcf-inference-top-model</code> ·
+        plan: <code>activities/day_3/PLAN_cross_campaign_agents.md</code></p>
+    </div>
+  </div>
+  <div class="num">8</div>
+</section>
+
+</body>
+</html>
