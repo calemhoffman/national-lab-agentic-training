@@ -17,4 +17,7 @@ dependencies = [
     "chromadb>=1.5.9",
     "openai-agents>=0.24.0",
     "sympy>=1.14.0",
+    "openinference-instrumentation-langchain>=0.1.92",
+    "opentelemetry-sdk>=1.45.2",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.45.2",
 ]

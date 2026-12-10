@@ -21,6 +21,7 @@ from alcf_inference import TOP_MODEL as DEFAULT_MODEL
 import xrb_data
 from my_agent import MANIFEST_DIR
 from my_agent import NucAstroManifest
+from tracing import setup_tracing
 
 
 def _run(fn, *args) -> str:
@@ -44,6 +45,8 @@ class NucAstroLangChainAgent(Agent):
         self.graph: Any = None
 
     async def agent_on_startup(self) -> None:
+        setup_tracing()  # no-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set
+
         @tool
         def list_campaigns() -> str:
             """List available Improv XRB campaigns, file counts, and compressed sizes."""
@@ -142,6 +145,7 @@ class NucAstroLangChainAgent(Agent):
     @action
     async def ask(self, question: str, thread_id: str = 'default') -> str:
         """Answer a question; each thread_id keeps its own conversation memory."""
+        # The OpenInference instrumentor turns thread_id into Phoenix's session.id (one per tab).
         result = await self.graph.ainvoke(
             {'messages': [{'role': 'user', 'content': question}]},
             config={'configurable': {'thread_id': thread_id}},

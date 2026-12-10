@@ -1932,6 +1932,9 @@ dependencies = [
     { name = "langgraph" },
     { name = "openai" },
     { name = "openai-agents" },
+    { name = "openinference-instrumentation-langchain" },
+    { name = "opentelemetry-exporter-otlp-proto-grpc" },
+    { name = "opentelemetry-sdk" },
     { name = "pydantic", extra = ["email"] },
     { name = "pypdf" },
     { name = "sympy" },
@@ -1950,6 +1953,9 @@ requires-dist = [
     { name = "langgraph", specifier = ">=1.2.19" },
     { name = "openai", specifier = ">=3.40.0" },
     { name = "openai-agents", specifier = ">=0.24.0" },
+    { name = "openinference-instrumentation-langchain", specifier = ">=0.1.92" },
+    { name = "opentelemetry-exporter-otlp-proto-grpc", specifier = ">=1.45.2" },
+    { name = "opentelemetry-sdk", specifier = ">=1.45.2" },
     { name = "pydantic", extras = ["email"], specifier = ">=2.14.1" },
     { name = "pypdf", specifier = ">=6.21.4" },
     { name = "sympy", specifier = ">=1.14.0" },
@@ -2084,6 +2090,47 @@ wheels = [
 ]
 
 [[package]]
+name = "openinference-instrumentation"
+version = "0.1.85"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "openinference-semantic-conventions" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-sdk" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3a/19/e0a726f5bc62ecaaf51417cb8b7b2771af83589831a301efaa498b6afe62/openinference_instrumentation-0.1.85.tar.gz", hash = "sha256:a46822316dfa583710511bc2d29416995632b73cf54cc6fe4b852b51207f4480", size = 51409, upload-time = "2026-12-10T07:56:04.492Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8b/e2/628132dc2d0b94615a04fe3d95f249cfec399015bb3c3c3207b74a8a8dc8/openinference_instrumentation-0.1.85-py3-none-any.whl", hash = "sha256:e4328684866598e66cd81141f0e4630b152105ee34cc74b679740cf847834f87", size = 59298, upload-time = "2026-12-10T07:56:03.453Z" },
+]
+
+[[package]]
+name = "openinference-instrumentation-langchain"
+version = "0.1.92"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "openinference-instrumentation" },
+    { name = "openinference-semantic-conventions" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-instrumentation" },
+    { name = "opentelemetry-semantic-conventions" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/14/fd/91f6158e17f1266a1d2d9079cee7d8edacfc1c025d779a37f8e83e2680ec/openinference_instrumentation_langchain-0.1.92.tar.gz", hash = "sha256:44340785c3eee6e49d6f68edfedeffc80de4852d858cc5f66b9503fb1a0ae3fd", size = 86511, upload-time = "2026-12-10T07:56:04.917Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/47/67/77915550bba0094c9b3578eb072a2e87bfe68d869356447d136d8bfc9aff/openinference_instrumentation_langchain-0.1.92-py3-none-any.whl", hash = "sha256:db2a58dd70ce690b560bf59b89f9f11ba1fdea90d772d05799338df36196ac9c", size = 26663, upload-time = "2026-12-10T07:56:03.749Z" },
+]
+
+[[package]]
+name = "openinference-semantic-conventions"
+version = "0.1.48"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/64/7c4e0fa7541cc1a124cea00f5d909d383a8053aef9b200f8693ee52c0c78/openinference_semantic_conventions-0.1.48.tar.gz", hash = "sha256:609f4a2a7cdc14b30dddefe44416d89f0df501fe799aed150b1f19f913b1fdcd", size = 16962, upload-time = "2026-12-03T04:51:57.046Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2d/3f/9846586ed0101bfa221f888aed9cc26f884de59f0b2f23808a06d9b84cf8/openinference_semantic_conventions-0.1.48-py3-none-any.whl", hash = "sha256:efbb03253a5900ca5b3a916d36e6253cadfae3007b209266c1d23c0406fcaf16", size = 13812, upload-time = "2026-12-03T04:51:56.041Z" },
+]
+
+[[package]]
 name = "opentelemetry-api"
 version = "1.45.2"
 source = { registry = "https://pypi.org/simple" }
@@ -2136,6 +2183,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/46/2c/996861b327ddde01d3c0971582ebcd3f01a376acc720f7b0cb5274df4b70/opentelemetry_exporter_otlp_proto_grpc-1.45.2.tar.gz", hash = "sha256:9e4a6490ca7711479fec7c519425bc09808abbc9a2a1775528edecf200d19a5a", size = 25995, upload-time = "2026-10-29T17:29:45.2Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e8/48/14301cac3d106e795eef7e89e191489f086b4e5ad26e47c9635a198e95f4/opentelemetry_exporter_otlp_proto_grpc-1.45.2-py3-none-any.whl", hash = "sha256:8a48d60835e90536846bd82de487bfbd81bccb5a1b3d0fb82edeea17db07395c", size = 19490, upload-time = "2026-10-29T17:29:18.934Z" },
+]
+
+[[package]]
+name = "opentelemetry-instrumentation"
+version = "0.66b2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-semantic-conventions" },
+    { name = "packaging" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/76/b9/46a136199fa6928eecefec8418867a460d94f01c608a85d22bd2ed4e8d48/opentelemetry_instrumentation-0.66b2.tar.gz", hash = "sha256:02b094150e53b76f5906d75e628dbb3833bbc6e62fa109b5c7ba0c081865e923", size = 43305, upload-time = "2026-10-29T17:38:11.618Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3b/41/014d40e2b08a5d9d9058ed4967ad992657c203ce0c292ded97364ee7b82a/opentelemetry_instrumentation-0.66b2-py3-none-any.whl", hash = "sha256:fa9ccfdab147a14af8107d19ef0a7b5015675273c5adced7a1fc38f28b42ec4c", size = 36902, upload-time = "2026-10-29T17:37:06.994Z" },
 ]
 
 [[package]]
