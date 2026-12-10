@@ -113,6 +113,27 @@ User ──► CoordinatorAgent  (plans, splits the question, combines the answe
 
 **Done when:** accuracy on the evaluation set is at least the Step 1 result. Response time and token cost are reported next to the Step 1 numbers.
 
+### Step 2 results (2026-12-10, `nemotron-3-ultra` for the coordinator and workers) ✅
+
+| | Step 1: single agent (2 runs) | Step 2: coordinator + 4 workers (4 runs) |
+|---|---|---|
+| Score | 5/6, 5/6 | **6/6, 6/6, 6/6, 5/6** (see notes) |
+| Tokens | 68k, 229k | 113k, 113k, 143k, 106k |
+| Wall time | 123 s, 370 s | 144 s, 141 s, 163 s, 144 s |
+| `failure_driver` | failed 2/2 | passed 3/4 |
+
+- **Run 4's miss:** the coordinator phrased its `ask_all` sub-question as "*for runs with integration_error status*, how many contain 59Cu(p,a)×100?" instead of "how many runs contain it, and how many of those failed?" The workers answered the narrower question correctly, so the totals never appeared. This is a **question-splitting error by the coordinator**, a different weakness from Step 1's skipped campaign. It was diagnosed from the nested trace.
+- A one-question spot check of `flows_vs_noflow_peak_flux` also failed once, out of 7 attempts in total. Its answer wasn't captured.
+
+- **How it fixed the miss:** the coordinator calls `ask_campaign(noflow)` to find the shared rate, then sends **one self-contained follow-up question to every worker** with `ask_all`. Each worker must report its own counts, so no campaign gets skipped or merged.
+- **Cost:** on average it's similar to Step 1, but **more predictable**: 106k to 143k tokens across 4 runs (±15%), against a 3× spread for the single agent. The workers have small, fixed tools and no `query_runs` to fall back on, so the expensive raw-row sampling never happens.
+- **Grading note:** run 2 was first scored 5/6. The answer was correct but wrote `29S(p,g)³⁰Cl` with superscript digits. The grader now applies Unicode NFKC normalisation; it was tested to pass that answer and still fail a wrong reaction.
+- **Tracing across agents:** Academy messages don't carry OpenTelemetry context. So the coordinator now sends the W3C `traceparent` of its running tool span along with `CampaignAgent.ask(question, trace_context)`, and the worker attaches it.
+  - Each question is now **one Phoenix trace**, with the 4 worker runs nested under `ask_all`. Verified: 55 spans, 1 trace ID.
+  - OpenInference deliberately never makes its spans the current context, so the coordinator gets the tool span with `openinference.instrumentation.langchain.get_current_span()`.
+  - With tracing off, the header is empty and nothing changes. Verified.
+- **Files:** `my_coordinator.py` (`CampaignAgent`, `CoordinatorAgent`, `launch_coordinator`) and `eval_cross_campaign.py --agent coordinator`.
+
 ## Step 3: findings blackboard
 
 Workers share findings so that a pattern found in one campaign gets checked in the others. For example, `noflow` reports "every failure contains 59Cu(p,a)×100". The `fullscan` worker then checks its own failures and confirms or rejects the claim.
