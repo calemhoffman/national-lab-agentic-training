@@ -24,7 +24,7 @@ from alcf_inference import TOP_MODEL as DEFAULT_MODEL
 
 logger = logging.getLogger(__name__)
 
-MANIFEST_DIR = Path('/Users/L00057898/Documents/GitHub/science-results/manifest/xrb')
+MANIFEST_DIR = Path.home() / 'Documents/GitHub/science-results/manifest/xrb'
 
 
 class NucAstroManifest:
