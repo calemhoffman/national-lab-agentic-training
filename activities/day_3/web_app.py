@@ -21,6 +21,7 @@ from alcf_inference import TOP_MODEL
 from my_agent import NucAstroAgent
 from my_agent import NucAstroManifest
 from my_agent_langchain import NucAstroLangChainAgent
+from my_coordinator import launch_coordinator
 
 UI_PATH = Path(__file__).with_name('web_ui.html')
 
@@ -30,7 +31,7 @@ BACKENDS = {'claude': NucAstroAgent, 'langchain': NucAstroLangChainAgent}
 @asynccontextmanager
 async def lifespan(app: Starlette):
     """Start Academy Manager and launch the selected agent for the server lifetime."""
-    agent_cls = BACKENDS[getattr(app.state, 'backend', 'claude')]
+    backend = getattr(app.state, 'backend', 'claude')
     configure_alcf_env()
     model = getattr(app.state, 'model', None) or TOP_MODEL
     app.state.manifest = NucAstroManifest()
@@ -40,8 +41,11 @@ async def lifespan(app: Starlette):
         factory=LocalExchangeFactory(),
         log_config=recommended_logging(),
     ) as manager:
-        hdl = await manager.launch(agent_cls, kwargs={'model': model})
-        await hdl.ready()
+        if backend == 'coordinator':
+            hdl = await launch_coordinator(manager, model)  # starts the 4 campaign workers first
+        else:
+            hdl = await manager.launch(BACKENDS[backend], kwargs={'model': model})
+            await hdl.ready()
         # Bind the exchange client explicitly so request tasks outside lifespan can use the handle.
         app.state.agent = Handle(hdl.agent_id, exchange=hdl.exchange)
         yield
@@ -111,7 +115,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8000)
-    parser.add_argument('--backend', choices=sorted(BACKENDS), default='claude')
+    parser.add_argument('--backend', choices=sorted([*BACKENDS, 'coordinator']), default='claude')
     parser.add_argument('--model', default=None)
     args = parser.parse_args()
 

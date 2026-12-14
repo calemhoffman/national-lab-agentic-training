@@ -157,6 +157,16 @@ Workers share findings so that a pattern found in one campaign gets checked in t
 - The coordinator exposes the same `ready()` and `ask(question, thread_id)` actions, so the UI needs no changes.
 - Optional: show the blackboard as a side panel, via a `GET /api/board` endpoint.
 
+### Step 4 results (2026-12-14, `nemotron-3-ultra`) ✅
+
+Done ahead of Step 3; the blackboard side panel waits for Step 3.
+
+- **Not a `BACKENDS` entry:** the coordinator needs its 4 workers launched first, so `lifespan` calls `launch_coordinator()` for `--backend coordinator`, and the other backends launch as before.
+- **Run:** `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 python web_app.py --backend coordinator`.
+- **Startup:** about 20 s, while the workers load their data.
+- **Check:** "How many failed runs does each campaign have?" was answered with a per-campaign table (noflow 6, fullscan 2, the others 0) in 6 s.
+- **Tracing:** that question was one Phoenix trace of 35 spans, with the 4 worker runs nested under `ask_all`.
+
 ## Open decisions
 
 1. **In-memory NumPy vs. DuckDB.** NumPy needs no new dependency, but group-by queries have to be written by hand. DuckDB reads `.jsonl.gz` directly and lets the tools use SQL, at the cost of one new dependency. *Leaning toward NumPy; revisit if the tools get complicated.*
