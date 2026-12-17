@@ -16,8 +16,8 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 import uvicorn
 
-from alcf_inference import configure_alcf_env
-from alcf_inference import TOP_MODEL
+from mag_inference import configure_mag_env
+from mag_inference import TOP_MODEL
 from my_agent import NucAstroAgent
 from my_agent import NucAstroManifest
 from my_agent_langchain import NucAstroLangChainAgent
@@ -32,7 +32,7 @@ BACKENDS = {'claude': NucAstroAgent, 'langchain': NucAstroLangChainAgent}
 async def lifespan(app: Starlette):
     """Start Academy Manager and launch the selected agent for the server lifetime."""
     backend = getattr(app.state, 'backend', 'claude')
-    configure_alcf_env()
+    configure_mag_env()
     model = getattr(app.state, 'model', None) or TOP_MODEL
     app.state.manifest = NucAstroManifest()
     app.state.ask_lock = asyncio.Lock()
@@ -42,7 +42,7 @@ async def lifespan(app: Starlette):
         log_config=recommended_logging(),
     ) as manager:
         if backend == 'coordinator':
-            hdl = await launch_coordinator(manager, model)  # starts the 4 campaign workers first
+            hdl = await launch_coordinator(manager, model)  # starts the campaign workers first
         else:
             hdl = await manager.launch(BACKENDS[backend], kwargs={'model': model})
             await hdl.ready()

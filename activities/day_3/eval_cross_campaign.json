@@ -20,8 +20,8 @@
   {
     "id": "totals",
     "question": "How many simulation runs are there across all campaigns combined, and how many of them failed?",
-    "answer": "964,470 runs; 8 failures (6 in corr3 noflow, 2 in fullscan).",
-    "must_contain": [["964470"], ["8"]]
+    "answer": "1,293,492 runs across five campaigns; 8 failures (6 in corr3 noflow, 2 in fullscan).",
+    "must_contain": [["1293492"], ["8"]]
   },
   {
     "id": "recurrence_time",

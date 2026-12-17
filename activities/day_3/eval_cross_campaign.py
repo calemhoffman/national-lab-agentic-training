@@ -17,8 +17,9 @@ from academy.exchange import LocalExchangeFactory
 from academy.manager import Manager
 
 import my_coordinator
-from alcf_inference import configure_alcf_env
-from alcf_inference import TOP_MODEL
+from mag_inference import configure_mag_env
+from mag_inference import TOP_MODEL
+from mag_inference import WORKER_MODEL
 from my_agent_langchain import NucAstroLangChainAgent
 
 EVAL_PATH = Path(__file__).with_name('eval_cross_campaign.json')
@@ -40,7 +41,11 @@ async def run_cases(ask, cases: list[dict], t0: float) -> None:
     passed = tokens = 0
     for case in cases:
         t = time.time()
-        answer, used, calls = await ask(case)
+        try:
+            answer, used, calls = await ask(case)
+        except Exception as exc:  # one timeout must not lose the remaining questions
+            print(f"ERROR {case['id']:26s} {time.time() - t:5.1f}s  tokens not counted  {type(exc).__name__}: {str(exc)[:200]}")
+            continue
         missing = grade(answer, case['must_contain'])
         passed += not missing
         tokens += used
@@ -50,8 +55,8 @@ async def run_cases(ask, cases: list[dict], t0: float) -> None:
     print(f'\nSCORE {passed}/{len(cases)}  tokens={tokens}  total {time.time() - t0:.0f}s')
 
 
-async def main(agent_kind: str, model: str, worker_model: str | None, only: list[str]) -> None:
-    configure_alcf_env()
+async def main(agent_kind: str, model: str, worker_model: str, only: list[str]) -> None:
+    configure_mag_env()
     cases = [c for c in json.loads(EVAL_PATH.read_text()) if not only or c['id'] in only]
     t0 = time.time()
 
@@ -75,7 +80,7 @@ async def main(agent_kind: str, model: str, worker_model: str | None, only: list
 
     async with await Manager.from_exchange_factory(factory=LocalExchangeFactory()) as manager:
         coordinator = await my_coordinator.launch_coordinator(manager, model, worker_model)
-        print(f'agent=coordinator model={model} workers={worker_model or model}  startup {time.time() - t0:.0f}s\n')
+        print(f'agent=coordinator model={model} workers={worker_model}  startup {time.time() - t0:.0f}s\n')
 
         async def ask(case):
             before = my_coordinator.total_tokens()  # counts coordinator + all workers
@@ -89,7 +94,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('--agent', choices=['single', 'coordinator'], default='single')
     p.add_argument('--model', default=TOP_MODEL)
-    p.add_argument('--worker-model', default=None, help='coordinator only; default = --model')
+    p.add_argument('--worker-model', default=WORKER_MODEL, help='coordinator only')
     p.add_argument('--only', nargs='*', default=[])
     a = p.parse_args()
     asyncio.run(main(a.agent, a.model, a.worker_model, a.only))
