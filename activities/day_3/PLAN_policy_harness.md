@@ -103,6 +103,8 @@ Each stage has a "done when" check, and the next stage starts only once it passe
 
 **Decision point after stage 1:** if greedy search already matches the optimum on most variations, the 42-rate problem can't tell planners apart. In that case, make the variations harder (more interaction between rates, a tighter ε) before building stage 2.
 
+**Pilot result (2026-12-17):** greedy does match the optimum on most variations when it sees all the data, so the benchmark limits simulation lookups instead. See [FINDINGS.md](tasks/rate_planning/FINDINGS.md) and the benchmark [plan.md](tasks/rate_planning/plan.md).
+
 **Stages 1 to 3 pay off even without fine-tuning.** They also show whether fine-tuning is needed at all.
 
 ## How success is measured
