@@ -19,8 +19,8 @@ from claude_agent_sdk import create_sdk_mcp_server
 from claude_agent_sdk import ResultMessage
 from claude_agent_sdk import tool
 
-from alcf_inference import configure_alcf_env
-from alcf_inference import TOP_MODEL as DEFAULT_MODEL
+from mag_inference import configure_mag_env
+from mag_inference import TOP_MODEL as DEFAULT_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +156,7 @@ class NucAstroAgent(Agent):
                 ),
             },
             tools=[],
+            setting_sources=[],  # keep the user's own Claude Code settings and plugins out of this agent
             strict_mcp_config=True,
             allowed_tools=[
                 'mcp__nucastro__list_campaigns',
@@ -190,7 +191,7 @@ class NucAstroAgent(Agent):
 
 
 async def main(model: str = DEFAULT_MODEL) -> int:
-    configure_alcf_env()
+    configure_mag_env()
     async with await Manager.from_exchange_factory(
         factory=LocalExchangeFactory(),
         log_config=recommended_logging(),

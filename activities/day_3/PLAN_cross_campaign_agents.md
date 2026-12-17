@@ -179,4 +179,4 @@ Done ahead of Step 3; the blackboard side panel waits for Step 3.
 - **LLM arithmetic.** The tools do the arithmetic, and the evaluation questions check the numbers in the answers.
 - **Startup time and memory.** All campaigns take about 12 seconds and about 200 MB to load. Acceptable, but the workers should load in parallel.
 - **Token cost.** `ask_all`, then blackboard rounds, means many LLM calls per question. Record the token count for each evaluation run.
-- **ALCF token expiry (48 h).** Long sessions need a restart, which is already noted in `alcf_inference.py`.
+- **MAG token expiry.** PATs are short-lived: on a 401, generate a new one, update `AMSC_TOKEN` and restart (see `mag_inference.py`).

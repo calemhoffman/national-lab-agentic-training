@@ -16,8 +16,8 @@ from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import MemorySaver
 
-from alcf_inference import configure_alcf_env
-from alcf_inference import TOP_MODEL as DEFAULT_MODEL
+from mag_inference import configure_mag_env
+from mag_inference import TOP_MODEL as DEFAULT_MODEL
 import xrb_data
 from my_agent import MANIFEST_DIR
 from my_agent import NucAstroManifest
@@ -154,7 +154,7 @@ class NucAstroLangChainAgent(Agent):
 
 
 async def main(model: str = DEFAULT_MODEL) -> int:
-    configure_alcf_env()
+    configure_mag_env()
     async with await Manager.from_exchange_factory(
         factory=LocalExchangeFactory(),
         log_config=recommended_logging(),

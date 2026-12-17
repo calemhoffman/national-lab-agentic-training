@@ -1,6 +1,6 @@
 """Step 2: a coordinator agent that fans questions out to one worker agent per campaign.
 
-    CoordinatorAgent  --ask_campaign / ask_all-->  CampaignAgent x 4 (one per campaign)
+    CoordinatorAgent  --ask_campaign / ask_all-->  CampaignAgent x N (one per campaign)
 
 Workers own the Step 1 aggregate tools pinned to their campaign; the coordinator splits a
 cross-campaign question, asks workers (in parallel via Academy handles), and combines.
@@ -30,8 +30,9 @@ from opentelemetry import propagate
 from opentelemetry import trace
 
 import xrb_data
-from alcf_inference import configure_alcf_env
-from alcf_inference import TOP_MODEL
+from mag_inference import configure_mag_env
+from mag_inference import TOP_MODEL
+from mag_inference import WORKER_MODEL
 from tracing import setup_tracing
 
 # Shared by every agent's LLM in this process, so callers can total tokens across agents.
@@ -64,13 +65,13 @@ def _trace_carrier() -> dict[str, str]:
 
 
 def _llm(model: str) -> ChatOpenAI:
-    return ChatOpenAI(model=model, timeout=120, max_retries=1, callbacks=[USAGE])
+    return ChatOpenAI(model=model, timeout=600, max_retries=1, callbacks=[USAGE])
 
 
 class CampaignAgent(Agent):
     """Worker: answers questions about exactly one campaign with whole-campaign tools."""
 
-    def __init__(self, campaign: str, model: str = TOP_MODEL) -> None:
+    def __init__(self, campaign: str, model: str = WORKER_MODEL) -> None:
         self.campaign = campaign
         self.model = model
         self.graph: Any = None
@@ -223,10 +224,10 @@ class CoordinatorAgent(Agent):
 
 
 async def launch_coordinator(manager: Manager, model: str = TOP_MODEL,
-                             worker_model: str | None = None) -> Handle[CoordinatorAgent]:
+                             worker_model: str = WORKER_MODEL) -> Handle[CoordinatorAgent]:
     """Launch one worker per campaign plus the coordinator; return the coordinator's handle."""
     workers = {
-        name: await manager.launch(CampaignAgent, args=(name,), kwargs={'model': worker_model or model})
+        name: await manager.launch(CampaignAgent, args=(name,), kwargs={'model': worker_model})
         for name in xrb_data.campaign_names()
     }
     await asyncio.gather(*(h.ready() for h in workers.values()))  # waits for data loading
@@ -235,14 +236,14 @@ async def launch_coordinator(manager: Manager, model: str = TOP_MODEL,
     return coordinator
 
 
-async def main(model: str, worker_model: str | None) -> int:
-    configure_alcf_env()
+async def main(model: str, worker_model: str) -> int:
+    configure_mag_env()
     async with await Manager.from_exchange_factory(
         factory=LocalExchangeFactory(),
         log_config=recommended_logging(),
     ) as manager:
         coordinator = await launch_coordinator(manager, model, worker_model)
-        print('Coordinator ready (4 campaign workers). Type a question (or "quit").')
+        print(f'Coordinator ready ({len(xrb_data.campaign_names())} campaign workers). Type a question (or "quit").')
         while True:
             try:
                 question = (await asyncio.to_thread(input, '\n> ')).strip()
@@ -257,6 +258,6 @@ async def main(model: str, worker_model: str | None) -> int:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', default=TOP_MODEL, help='Coordinator model')
-    parser.add_argument('--worker-model', default=None, help='Worker model (default: same as --model)')
+    parser.add_argument('--worker-model', default=WORKER_MODEL, help='Worker model')
     args = parser.parse_args()
     raise SystemExit(asyncio.run(main(args.model, args.worker_model)))
